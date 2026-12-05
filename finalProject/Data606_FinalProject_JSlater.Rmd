@@ -1,0 +1,666 @@
+---
+title: "DATA606_FinalProject_JSlater"
+author: "Jocelyn Slater"
+date: "`r Sys.Date()`"
+output: bookdown::pdf_document2
+---
+
+```{r global_options, include=FALSE}
+knitr::opts_chunk$set(eval = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r load-packages, message=FALSE}
+library(tidyverse)
+library(bookdown)
+library(openintro)
+library(infer)
+library(dplyr)
+#install.packages("jsonlite")
+library(jsonlite)
+library(stringr)
+library(psych)
+library(ggplot2)
+#install.packages("usmap")
+library(usmap)
+library(ggplot2)
+#install.packages("patchwork")
+library(patchwork)
+# install.packages("ggfortify")
+library(ggfortify)
+```
+
+
+
+### Abstract
+Abstract is less than 300 words, free of grammatical errors, summarizes the analysis conducted, has a conclusion and implicaitons
+
+### Introduction
+Since the dawn on humans, people have looked up at the dark sky and seen lights. We have used them to navigate, to tell stories, and more recently we have looked to the night sky to learn fundamental things about the universe. A small subset has looked at celestial phenomena and rejected their contemporary explanations, instead deeming events "UFO sightings" - often a shorthand for peripheral alien encounter. Whether the science supports those experiences is out of scope for this project, but indisputable is the fact that these sightings and experiences have been recorded. In this report I will explore if UFO sightings from 1900-2012 are correlated to recorded meteorites in the US. The data to investigate these relationships is from the National UFO Reporting Center, the Meteoritical Bulletin (via NASA), and the US Census.
+
+### Data Cleaning
+My initial data source was the data package on Github, "Meteorites vs UFOs: Detection Bias Study". However I quickly found that I desired additional granularity, especially about UFO reports, so I've instead constructed my own data frames using the original package as a skeleton, and supplementing with addition information from the same cited sources, as well as Census records. 
+
+The raw data included a signifigant amount of extraneous information and formatting issues, so I've cleaned and tidied it for ease of analysis. 
+
+```{r import-data, echo=TRUE, results='hide', warning=FALSE, message=FALSE}
+# Load data from Github
+# https://github.com/lukeslp/meteorites-ufos-detection-bias
+data <- fromJSON("meteorites_ufos_detection_bias.json")
+
+# Reformat into standard data frame we are used to
+df_meteoriteDetail <- data.frame(
+  name = c(data$meteorite_detail$name), 
+  latitude = c(data$meteorite_detail$latitude), 
+  longitude = c(data$meteorite_detail$longitude), 
+  date = c(data$meteorite_detail$date), 
+  year = c(data$meteorite_detail$year), 
+  mass_g = c(data$meteorite_detail$mass_g), 
+  meteorite_class = c(data$meteorite_detail$meteorite_class), 
+  fall_type = c(data$meteorite_detail$fall_type), 
+  us_state = c(data$meteorite_detail$us_state), 
+  is_usa = c(data$meteorite_detail$is_us)
+)
+
+# Also import more complete UFO sightings data
+# https://www.kaggle.com/datasets/thedevastator/uncovering-mysterious-unexplained-ufo-sightings
+df_ufoDetail <- read.csv("nuforc_reports.csv") 
+
+# Also import state population per year
+# https://www.census.gov/data/tables/time-series/dec/popchange-data-text.html
+df_state_pops <- read.csv("apportionment.csv") 
+
+# And finally state areas 
+# https://github.com/jakevdp/data-USstates/blob/master/state-areas.csv
+df_state_areas  <- read.csv("state-areas.csv") 
+
+```
+
+```{r clean-data-stateStats}
+# Rename all of these columns without periods - I like underscores
+df_state_pops <- df_state_pops %>% rename("geography_type" = "Geography.Type", 
+                                     "name" = "Name", "decade" = "Year", 
+                                    "population" = "Resident.Population", 
+                                    "population_density" = "Resident.Population.Density")
+df_state_areas <- df_state_areas %>% rename("area_square_miles" = "area..sq..mi.")
+df_state_areas <- df_state_areas %>% filter(state != "District of Columbia")
+df_state_areas <- df_state_areas %>% filter(state != "Puerto Rico")
+
+# Get rid of columns that we don't need
+df_state_pops$Percent.Change.in.Resident.Population <- NULL
+df_state_pops$Resident.Population.Density.Rank <- NULL
+df_state_pops$Number.of.Representatives <- NULL
+df_state_pops$Change.in.Number.of.Representatives <- NULL
+df_state_pops$Average.Apportionment.Population.Per.Representative <- NULL
+df_state_pops$geography_type <- NULL # all NaNs
+
+# Add meteorites per year and UFO sightings per year per captia and per square mile
+```
+
+```{r clean-data-meteoriteDetail}
+# Remove column we are uninterested in
+df_meteoriteDetail$mass_g <- NULL # all NaNs
+
+# Only want to look at US data - filter for this
+df_meteoriteDetail <- df_meteoriteDetail %>%
+  filter(is_usa == TRUE)
+
+# Only want to look at data since 1900
+df_meteoriteDetail <- df_meteoriteDetail %>%
+  filter(year >= 1900)
+
+# Add column that has the decade (rounded up) based on the year
+df_meteoriteDetail <- df_meteoriteDetail %>%
+  # Create a temporary decade column by rounding down the year
+  mutate(decade = ceiling(year / 10) * 10)
+
+# Add full state name as a column
+state_lookup <- data.frame(
+  us_state = state.abb,
+  state_full = state.name)
+df_meteoriteDetail <- df_meteoriteDetail %>%
+  left_join(state_lookup, by = "us_state")
+
+# Make column that give state area for each observation
+df_meteoriteDetail <- df_meteoriteDetail %>%
+  left_join(df_state_areas, by = c("state_full" = "state")) 
+
+# Rename so columns match up
+df_meteoriteDetail <- df_meteoriteDetail %>% rename("state_abbr" = "us_state")
+df_meteoriteDetail <- df_meteoriteDetail %>% rename("state" = "state_full")
+df_state_pops <- df_state_pops %>% rename("state" = "name")
+
+# Make column that give state population to the nearest decade for each observation
+df_meteoriteDetail <- df_meteoriteDetail %>%
+  left_join(df_state_pops, by = c("state", "decade"))
+```
+
+```{r clean-data-ufoDetail}
+# Remove a bunch of columns that are not of interest
+# need date, year, and state
+df_ufoDetail$level_0 <- NULL
+df_ufoDetail$text <- NULL
+df_ufoDetail$report_link <- NULL
+df_ufoDetail$shape <- NULL
+df_ufoDetail$duration <- NULL
+df_ufoDetail$summary <- NULL
+df_ufoDetail$posted <- NULL
+df_ufoDetail$date_time <- NULL
+df_ufoDetail$charactaristics <- sub(".*Characteristics: ", "", df_ufoDetail$stats)
+
+
+# Rename all USA equivalents with USA and filter for only these recordings
+df_ufoDetail$country <- gsub('USAv', 'USA', df_ufoDetail$country)
+df_ufoDetail$country <- gsub("USA & Canada", 'USA', df_ufoDetail$country)
+df_ufoDetail$country <- gsub("Usa", 'USA', df_ufoDetail$country)
+df_ufoDetail$country <- gsub("U.S.A.", 'USA', df_ufoDetail$country)
+df_ufoDetail$country <- gsub("USAUSA", 'USA', df_ufoDetail$country)
+df_ufoDetail$country <- gsub("United States of America", 'USA', df_ufoDetail$country)
+
+df_ufoDetail <- df_ufoDetail %>%
+  filter(country == 'USA')
+
+# Rename wonky states
+df_ufoDetail$state <- gsub("\nMA", 'MA', df_ufoDetail$state)
+df_ufoDetail$state <- gsub("Fl", 'FL', df_ufoDetail$state)
+df_ufoDetail$state <- gsub("NB", '', df_ufoDetail$state)
+df_ufoDetail$state <- gsub("ON", '', df_ufoDetail$state)
+df_ufoDetail$state <- gsub("NS", '', df_ufoDetail$state)
+df_ufoDetail$state <- gsub("Quintana Roo", '', df_ufoDetail$state)
+df_ufoDetail$state <- gsub("SK", '', df_ufoDetail$state)
+df_ufoDetail$state <- gsub("MB", '', df_ufoDetail$state)
+df_ufoDetail$state <- gsub("BC", '', df_ufoDetail$state)
+df_ufoDetail$state <- gsub("Cornwall", '', df_ufoDetail$state)
+df_ufoDetail$state <- gsub("South Carolina", "SC", df_ufoDetail$state)
+df_ufoDetail$state <- gsub("United States Virgin Islands", "", df_ufoDetail$state)
+df_ufoDetail$state <- gsub("AB", "", df_ufoDetail$state)
+df_ufoDetail$state <- gsub("Ca", "CA", df_ufoDetail$state)
+df_ufoDetail$state <- gsub("Washington, DC", "", df_ufoDetail$state)
+df_ufoDetail$state <- gsub("M0", "", df_ufoDetail$state)
+df_ufoDetail$state <- gsub("Ontario", "", df_ufoDetail$state)
+df_ufoDetail$state <- gsub("Guam", "", df_ufoDetail$state)
+df_ufoDetail$state <- gsub("DC", "", df_ufoDetail$state)
+df_ufoDetail <- df_ufoDetail[df_ufoDetail$state != "", ] 
+df_ufoDetail <- df_ufoDetail[!is.na(df_ufoDetail$state), ]
+
+# Get year column 
+df_ufoDetail <- df_ufoDetail %>%
+  mutate(year = as.numeric(str_extract(stats, "\\d{4}")))
+df_ufoDetail$stats <- NULL
+
+# We are only looking at 1900 to 2012 (that's what our meteorite data is)
+df_ufoDetail <- df_ufoDetail %>%
+  filter(year >= 1900)
+df_ufoDetail <- df_ufoDetail %>%
+  filter(year <= 2012)
+
+# Add column that has the decade (rounded up) based on the year
+df_ufoDetail <- df_ufoDetail %>%
+  # Create a temporary decade column by rounding down the year
+  mutate(decade = ceiling(year / 10) * 10)
+
+# Add full state name as a column
+state_lookup <- data.frame(
+  us_state = state.abb,
+  state_full = state.name)
+df_ufoDetail <- df_ufoDetail %>% rename("us_state" = "state")
+df_ufoDetail <- df_ufoDetail %>%
+  left_join(state_lookup, by = "us_state")
+
+# Make column that give state area for each observation
+df_ufoDetail <- df_ufoDetail %>%
+  left_join(df_state_areas, by = c("state_full" = "state")) 
+
+# Rename so columns match up
+df_ufoDetail <- df_ufoDetail %>% rename("state_abbr" = "us_state")
+df_ufoDetail <- df_ufoDetail %>% rename("state" = "state_full")
+
+# Make column that give state population to the nearest decade for each observation
+df_ufoDetail <- df_ufoDetail %>%
+  left_join(df_state_pops, by = c("state", "decade"))
+
+```
+
+
+``` {r state-and-time-stats}
+# Create dataframe that just has the tally of how many UFOs and meteorites each year
+meteorites_per_year <- as.data.frame(table(year = df_meteoriteDetail$year))
+ufos_per_year <- as.data.frame(table(year = df_ufoDetail$year))
+df_year_counts <- merge(meteorites_per_year, ufos_per_year, by = "year", all = TRUE)
+colnames(df_year_counts) <- c("year", "MeteoriteCount", "UFOCount")
+df_year_counts[is.na(df_year_counts)] <- 0
+df_year_counts$year <- as.numeric(as.character(df_year_counts$year))
+
+# Create dataframe that just has the tally of how many UFOs and meteorites for each state
+meteorites_per_state <- as.data.frame(table(state = df_meteoriteDetail$state))
+ufos_per_state <- as.data.frame(table(state = df_ufoDetail$state))
+df_state_counts <- merge(meteorites_per_state, ufos_per_state, by = "state", all = TRUE)
+colnames(df_state_counts) <- c("state", "MeteoriteCount", "UFOCount")
+#df_state_counts$area_square_miles <- df_state_areas$area_square_miles
+df_state_counts[is.na(df_state_counts)] <- 0
+df_state_counts <- df_state_counts %>%
+  left_join(df_state_areas, by = "state")
+df_state_counts$MeteoritesPerSqMile = df_state_counts$MeteoriteCount/df_state_counts$area_square_miles
+df_state_counts$UFOPerSqMile = df_state_counts$UFOCount/df_state_counts$area_square_miles
+
+# Create dataframe that just has the tally of how many UFOs and meteorites each year for each state
+count_meteorite <- df_meteoriteDetail %>%
+  count(state, year, name = "MeteoriteCount")
+count_ufo <- df_ufoDetail %>%
+  count(state, year, name = "UFOCount")
+df_count <- full_join(count_meteorite, count_ufo, by = c("state", "year")) 
+df_count[is.na(df_count)] <- 0
+df_count <- df_count %>% arrange(year, state)
+df_count$year <- as.numeric(df_count$year)
+```
+
+### Data Exploration
+
+After tidying up the data, we can begin to view trends through plots. The simplest data to view would be the number of meteorites and UFOs per year in our time span of interest (Figure \@ref(fig:plot-area-meteorites-by-year) and \@ref(fig:plot-area-ufos-by-year)). 
+
+``` {r summary-stats}
+# Fill in the gaps so plots are continuous
+df_year_filled <- df_year_counts %>%
+  complete(year = full_seq(year, 1), fill = list(MeteoriteCount = 0))
+df_year_filled[is.na(df_year_filled)] <- 0
+# Summary stats
+summary(df_year_filled)
+print("Yearly Meteorite Standard Deviation")
+sd(df_year_filled$MeteoriteCount)
+print("Yearly UFO Report Standard Deviation")
+sd(df_year_filled$UFOCount)
+```
+
+```{r plot-area-meteorites-by-year, echo=FALSE, fig.width=5, fig.height=3, fig.cap="Annual Meteorite Counts", fig.align='center'}
+# Plot
+plot1 <- ggplot(df_year_filled, aes(x = as.numeric(year), y = MeteoriteCount)) +
+  geom_area(fill = "steelblue", alpha = 0.7) +
+  geom_line(color = "steelblue", size = 1) + # Optional: adds a crisp top line
+  labs(
+    title = "Annual Meteorite Counts",
+    subtitle = "USA, 1900-2012",
+    x = "Year",
+    y = "Number of Meteorites"
+  ) +
+  theme_minimal()+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  )
+
+
+ggsave("AnnualMeteoriteCount.png", plot1, bg = "transparent", width = 5, height = 4, units = "in")
+```
+Yearly meteorite count (Figure \@ref(fig:plot-area-meteorites-by-year)) in the US from 1900-2012 has a small range with 0 as the minimum, to 5 as the maximum. The standard deviation is also small, only 1.048. There is no obvious trend over the years, leading us to suspect that the frequency of meteorites is random or very complexly deterministic. 
+
+In contrast, there is a clear trend we can pull from Figure \@ref(fig:plot-area-ufos-by-year). Since about 1990, there has been a huge increase in UFO reports with the count spiking in the last year of interest, 2012 up to 7443. Standard deviation is also much larger, at 1369.6. 
+
+```{r plot-area-ufos-by-year, echo=FALSE, fig.width=5, fig.height=3, fig.cap="Annual UFO Report Counts", fig.align='center'}
+# Plot
+df_year_filled[is.na(df_year_filled)] <- 0
+plot2 <- ggplot(df_year_filled, aes(x = as.numeric(year), y = UFOCount)) +
+  geom_area(fill = "firebrick", alpha = 0.7) +
+  geom_line(color = "firebrick", size = 1) + 
+  labs(
+    title = "Annual UFO Report Counts",
+    subtitle = "USA, 1900-2012",
+    x = "Year",
+    y = "Number of UFO Reports"
+  ) +
+  theme_minimal()+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  )
+
+
+ggsave("AnnualUFOCount.png", plot2, bg = "transparent", width = 5, height = 4, units = "in")
+```
+
+
+Even though the US State location is not strictly relevant to our research question, it's still interesting to view the count data mapped out geographically (Figure \@ref(fig:meteorite-map), \@ref(fig:meteorite-map-sq-mile), \@ref(fig:UFO-map), and  \@ref(fig:UFO-map-sq-mile))
+
+
+
+
+```{r meteorite-map, echo=FALSE, echo=FALSE, fig.width=5, fig.height=3, fig.cap="US Map of Meteorite Landings", fig.align='center'}
+df_state_counts <- as.data.frame(df_state_counts)
+df_state_counts$state <- as.character(df_state_counts$state)
+plot3 <- plot_usmap(data = df_state_counts, values = "MeteoriteCount") + 
+  scale_fill_continuous(
+    low = "white", 
+    high = "steelblue", 
+    name = "Meteorites",
+    label = scales::comma
+  ) + 
+  labs(title = "Total Meteorite Landings",
+  subtitle = "USA, 1900-2012") +
+  theme(legend.position = "right")+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  )
+
+
+ggsave("MapMeteorite.png", plot3, bg = "transparent", width = 5, height = 4, units = "in")
+```
+
+Texas is clearly the highest in meteorite count based on a naiive reporting, but that's not unexpected given Texas' land area. If we instead plot total meteorite landings per square mile (Figure \@ref(fig:meteorite-map-sq-mile)), Connecticut and Delaware emerge as the unexpected leaders.
+
+
+```{r meteorite-map-sq-mile, echo=FALSE, fig.width=5, fig.height=3, fig.cap="US Map of Meteorite Landings Per Square Mile", fig.align='center'}
+plot4 <- plot_usmap(data = df_state_counts, values = "MeteoritesPerSqMile") + 
+  scale_fill_continuous(
+    low = "white", 
+    high = "steelblue", 
+    name = "Meteorites",
+    label = scales::comma
+  ) + 
+  labs(title = "Total Meteorite Landings Per Square Mile",
+       subtitle = "USA, 1900-2012") +
+  theme(legend.position = "right")+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  )
+
+
+ggsave("MapMeteoriteSqMile.png", plot4, bg = "transparent", width = 5, height = 4, units = "in")
+```
+
+We can look at the same plots for UFO reports. Once again California looks like the state with the most UFO sightings (Figure \@ref(fig:UFO-map)) but when we instead report the UFO sightings per square mile and per capita (Figures \@ref(fig:UFO-map-sq-mile)), New England east coast states show a much higher density of UFO activity. 
+
+```{r UFO-map, echo=FALSE, fig.width=5, fig.height=3, fig.cap="US Map of UFO Reports", fig.align='center'}
+plot5 <- plot_usmap(data = df_state_counts, values = "UFOCount") + 
+  scale_fill_continuous(
+    low = "white", 
+    high = "firebrick", 
+    name = "UFO Sightings",
+    label = scales::comma
+  ) + 
+  labs(title = "Total UFO Sightings",
+       subtitle = "USA, 1900-2012") +
+  theme(legend.position = "right")+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  )
+
+
+ggsave("MapUFO.png", plot5, bg = "transparent", width = 5, height = 4, units = "in")
+```
+
+```{r UFO-map-sq-mile, echo=FALSE, fig.width=5, fig.height=3, fig.cap="US Map of UFO Reports Per Square MIle", fig.align='center'}
+plot6 <- plot_usmap(data = df_state_counts, values = "UFOPerSqMile") + 
+  scale_fill_continuous(
+    low = "white", 
+    high = "firebrick", 
+    name = "UFO Sightings",
+    label = scales::comma
+  ) + 
+  labs(title = "Total UFO Sightings Per Square Mile",
+       subtitle = "USA, 1900-2012") +
+  theme(legend.position = "right")+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  )
+
+
+ggsave("MapUFOSqMile.png", plot6, bg = "transparent", width = 5, height = 4, units = "in")
+```
+
+### Exploratory data analysis
+
+Before we begin the full data analysis, we will check to see if the UFO count data and the meteorite data are normally distributed (Figure \@ref(fig:check-normality-meteorite) and \@ref(fig:check-normality-UFO)).
+
+``` {r check-normality-meteorite, echo=FALSE, fig.height=3, fig.cap="Exploratory Data Analysis for Meteorite Counts", fig.align='center'}
+p1 <- ggplot(data = df_year_counts, aes(x = MeteoriteCount)) +
+  geom_histogram(binwidth = 1) +
+  labs(title = "Histogram of Yearly Meteorite Counts",
+       subtitle = "USA, 1900-2012") 
+
+p2 <- ggplot(df_year_counts, aes(sample = MeteoriteCount)) +
+  stat_qq() +
+  stat_qq_line(col = "red") + 
+  labs(title = "Q-Q Meteorite Counts",
+       subtitle = "USA, 1900-2012")  +
+  theme_minimal()+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  )
+
+plot7 <- p1+p2
+ggsave("NormalityCheckMeteorite.png", plot7, bg = "transparent", width = 5, height = 4, units = "in")
+```
+
+
+
+
+``` {r check-normality-UFO, echo=FALSE, fig.height=3, fig.cap="Exploratory Data Analysis for UFO Reports", fig.align='center'}
+p3 <- ggplot(data = df_year_counts, aes(x = UFOCount)) +
+  geom_histogram(binwidth = 25) +
+  labs(title = "Histogram of Yearly UFO Report Counts",
+       subtitle = "USA, 1900-2012") 
+
+p4 <- ggplot(df_year_counts, aes(sample = UFOCount)) +
+  stat_qq() +
+  stat_qq_line(col = "red") + 
+  labs(title = "Q-Q UFO Report Counts",
+       subtitle = "USA, 1900-2012")  +
+  theme_minimal()+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  )
+
+plot8 <- p3+p4
+ggsave("NormalityCheckUFO.png", plot8, bg = "transparent", width = 5, height = 4, units = "in")
+```
+
+Both UFO report count and meteorite count are very, very roughly normally distributed, although with glaring irregularities. The meteorite data is skewed left. The UFO data is also skewed left but to a more dramatic degree. 
+
+```{r UFO-Meteor-jitter, echo=FALSE, fig.width=5, fig.height=3, fig.cap="Scatter Plot of UFO Sighting and Meteorite Events Per Year", fig.align='center'}
+plot9 <- ggplot(data = df_year_counts, aes(x = MeteoriteCount, y = UFOCount)) +
+  geom_jitter()+ 
+  labs(title = "Annual Counts: Meteorites vs UFO Sightings",
+       subtitle = "USA, 1900-2012",
+       x = "Meterorite Counts",
+       y = "UFO Report Counts",
+       color = "Dataset") +
+  theme_minimal()+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  )
+
+ggsave("ScatterbyYear.png", plot9, bg = "transparent", width = 5, height = 4, units = "in")
+```
+
+
+With a quick visual inspection of (Figure \@ref(fig:UFO-Meteor-jitter)), the data between UFO Sightings and Meteorites does not seem to be obviously correlated. Finally, we can attempt to use single linear regression to create a linear model equation for the data. 
+
+
+```{r fit-linear-model}
+m_ufo_meteor <- lm(MeteoriteCount ~ UFOCount, data = df_year_filled)
+summary(m_ufo_meteor)
+```
+
+
+### Inference
+
+Calculate the correlations first!
+```{r correlation calculation}
+# Run the full Pearson test
+res <- cor.test(df_year_filled$MeteoriteCount, 
+                df_year_filled$UFOCount, 
+                method = "pearson")
+
+# View the results
+print(res)
+
+
+plot14 <- ggplot(df_year_filled, aes(x = MeteoriteCount, y = UFOCount)) +
+  geom_point(color = "steelblue") +
+  geom_smooth(method = "lm", color = "red", se = TRUE) + # Linear model line
+  theme_minimal() +
+  labs(title = paste("Correlation: ", round(res$estimate, 2)),
+       subtitle = paste("p-value: ", format.pval(res$p.value)),
+       x = "Annual Meteorite Landings",
+       y = "Annual UFO Sightings")+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  )
+plot14
+ggsave("CorrelationVisualization.png", plot14, bg = "transparent", width = 5, height = 4, units = "in")
+```
+
+
+```{r correlation calculation}
+# Run the full Pearson test
+res <- cor.test(df_year_filled$MeteoriteCount, 
+                df_year_filled$UFOCount, 
+                method = "pearson")
+
+# View the results
+print(res)
+
+
+plot15 <- ggplot(df_year_filled, aes(x = MeteoriteCount, y = UFOCount))+
+  geom_jitter() +
+  geom_point(color = "steelblue") +
+  geom_smooth(method = "lm", color = "red", se = TRUE) + # Linear model line
+  theme_minimal() +
+  labs(title = paste("Correlation: ", round(res$estimate, 2)),
+       subtitle = paste("p-value: ", format.pval(res$p.value)),
+       x = "Annual Meteorite Landings",
+       y = "Annual UFO Sightings")+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  )
+plot15
+ggsave("CorrelationVisualizationSpearman.png", plot15, bg = "transparent", width = 5, height = 4, units = "in")
+```
+
+The equation for the linear model is $\widehat{UFOCount}=1.030\beta -4.323\times10^{-6}$ and it can be viewed with the data on Figure \@ref(fig:UFO-Meteor-jitter-best-fit). The $R^2$ value is -0.0093, meaning that only about 0.93% of the variability in UFO Count can be attributed to meteorite count. However, the p-value of 0.9529 indicats a lack of statistical significance to the result. A cursory visual analysis also supports this conclusion; the best fit line is an almost horizontal line with wide variability.
+
+```{r UFO-Meteor-jitter-best-fit, echo=FALSE, fig.width=5, fig.height=3, fig.cap="Scatter Plot of UFO Sighting and Meteorite Events Per Year with Best Fit Line", fig.align='center'}
+
+plot10 <- ggplot(data = df_year_filled, aes(x = MeteoriteCount, y = UFOCount)) +
+  geom_jitter()+ 
+  geom_smooth(method = "lm") +
+  labs(title = "Annual Counts: Meteorites vs UFO Sightings",
+       subtitle = "USA, 1900-2012",
+       x = "Meterorite Counts",
+       y = "UFO Report Counts",
+       fill = "Dataset") +
+  theme_minimal()+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  )
+plot10
+ggsave("ScatterbyYearLMBestFit.png", plot10, bg = "transparent", width = 5, height = 4, units = "in")
+```
+
+Analyzing the residual plots, we can see that we do not have reasonable conditions for least squares regression. Although it is somewhat linear, variance is not constant (Figure \@ref(fig:least-squares-eval-1)) and the residuals are not normal. Finally, we can confirm independence between observations. 
+
+
+```{r least-squares-eval-1, echo=FALSE, fig.height=3, fig.cap="Residual plots for linear model", fig.align='center'}
+plot11 <- plot(m_ufo_meteor, which = 1)
+plot12 <- plot(m_ufo_meteor, which = 2)
+
+ggsave("ResidualPlots1.png", plot11, bg = "transparent", width = 5, height = 4, units = "in")
+ggsave("ResidualPlots2.png", plot12, bg = "transparent", width = 5, height = 4, units = "in")
+
+
+```
+
+```{r residual_quad_chart}
+library(ggplot2)
+library(ggfortify)
+library(patchwork)
+
+# 1. Fitted vs Residuals (Grab index [[1]] to get the ggplot object)
+p1 <- autoplot(m_ufo_meteor, which = 1)[[1]] + 
+  theme_minimal()+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  ) + labs(title = "Fitted vs Residuals")
+
+# 2. Predictor vs Residuals 
+# (We grab the first predictor from the model automatically)
+p2 <- ggplot(m_ufo_meteor, aes(x = m_ufo_meteor$model[[2]], y = m_ufo_meteor$residuals)) +
+  geom_point() + 
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  theme_minimal()+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  ) +
+  labs(title = "Predictor vs Residuals", x = "Predictor", y = "Residuals")
+
+# 3. Normal Q-Q Plot (Grab index [[1]])
+p3 <- autoplot(m_ufo_meteor, which = 2)[[1]] + 
+  theme_minimal()+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  ) + labs(title = "Normal Q-Q")
+
+# 4. Histogram of Residuals
+p4 <- ggplot(m_ufo_meteor, aes(x = residuals(m_ufo_meteor))) +
+  geom_histogram(bins = 20, fill = "steelblue", color = "white") +
+  theme_minimal()+ 
+  theme(
+    panel.background = element_rect(fill = "transparent", color = NA), 
+    plot.background = element_rect(fill = "transparent", color = NA),  
+    legend.background = element_rect(fill = "transparent", color = NA) 
+  ) +
+  labs(title = "Histogram of Residuals", x = "Residuals")
+
+# Combine them (Now that they are all pure ggplot objects, this works!)
+plot13 <- (p1 + p2) / (p3 + p4)
+ggsave("ResidualPlots2.png", plot13, bg = "transparent", width = 5, height = 4, units = "in")
+
+
+```
+
+### Conclusion
+
+Using this data set and linear regression, we are unable to infer anything about the relationship between UFO sightings per year and meteorites per year. This is due to the poor normality of the data and large inconsistent variance. When we attempt to create a linear model, the residuals are high and abnormal, indicating a poor fit. 
+
+Additionally, we need to acknowledge biases in the data, particularly how it was collected and recorded. Meteorites recordings would have certainly been fewer towards the beginning of the 1900's, regardless of their actual frequency. Improvements in atmospheric detection means that the chances of missing a meteorite event is lower than it ever has been. 
+
+We would expect that a general increase in population would lead to an overall increase in UFO sightings, just because there would be more people looking up at the sky at any given time. 
+
+Finally, overall improvements in recordkeeping and the ease of reporting online has certainly increased the UFO count in the last few decades, as seen in the data. Although we can't draw a statistical link between these events without more work, the advent of the internet (marked with a dotted black line) is followed by a steep increase in UFO reports. 
+
+
+### References
+Lukeslp. (2024). Meteorites-ufos-detection-bias [Data set]. GitHub. https://github.com/lukeslp/meteorites-ufos-detection-bias
+
+The Devastator. (2023). Uncovering Mysterious & Unexplained UFO Sightings (Version 1) [Data set]. Kaggle. https://www.kaggle.com/datasets/thedevastator/uncovering-mysterious-unexplained-ufo-sightings
+
+U.S. Census Bureau. (2021). Historical Population Change Data (1910-2020). https://www.census.gov/data/tables/time-series/dec/popchange-data-text.html
+
+VanderPlas, J. (2016). US States Data (Version 1.0) [Data set]. GitHub. https://github.com/jakevdp/data-USstates
+

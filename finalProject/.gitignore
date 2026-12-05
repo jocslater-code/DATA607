@@ -1,0 +1,12 @@
+# Original 200 MB file (over GitHub limit) - use data/nuforc_parts/ instead
+data/nuforc_reports.csv
+
+# Quarto / R artifacts
+.Rproj.user/
+.Rhistory
+.RData
+*_files/
+.quarto/
+
+# macOS
+.DS_Store

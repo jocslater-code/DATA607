@@ -1,0 +1,51 @@
+state,state_name,city,reports,latitude,longitude
+AK,Alaska,Anchorage,138,61.21806,-149.90028
+AL,Alabama,Birmingham,70,33.52066,-86.80249
+AR,Arkansas,Little Rock,60,34.74648,-92.28959
+AZ,Arizona,Phoenix,702,33.44838,-112.07404
+CA,California,San Diego,484,32.71571,-117.16472
+CO,Colorado,Denver,299,39.73915,-104.9847
+CT,Connecticut,Milford,46,41.22232,-73.0565
+DE,Delaware,Wilmington,45,39.74595,-75.54659
+FL,Florida,Orlando,342,28.53834,-81.37924
+GA,Georgia,Atlanta,143,33.749,-84.38798
+HI,Hawaii,Honolulu,113,21.30694,-157.85834
+IA,Iowa,Des Moines,94,41.60054,-93.60911
+ID,Idaho,Boise,252,43.6135,-116.20345
+IL,Illinois,Chicago,376,41.85003,-87.65005
+IN,Indiana,Indianapolis,209,39.76838,-86.15804
+KS,Kansas,Wichita,133,37.69224,-97.33754
+KY,Kentucky,Louisville,206,38.25424,-85.75941
+LA,Louisiana,New Orleans,69,29.95465,-90.07507
+MA,Massachusetts,Boston,93,42.35843,-71.05977
+MD,Maryland,Baltimore,129,39.29038,-76.61219
+ME,Maine,Portland,39,43.65737,-70.2589
+MI,Michigan,Grand Rapids,113,42.96336,-85.66809
+MN,Minnesota,Minneapolis,129,44.97997,-93.26384
+MO,Missouri,St. Louis,189,38.62727,-90.19789
+MS,Mississippi,Gulfport,34,30.36742,-89.09282
+MT,Montana,Missoula,74,46.87215,-113.994
+NC,North Carolina,Charlotte,220,35.22709,-80.84313
+ND,North Dakota,Fargo,28,46.87719,-96.7898
+NE,Nebraska,Omaha,156,41.25626,-95.94043
+NH,New Hampshire,Nashua,51,42.76537,-71.46757
+NJ,New Jersey,Toms River,38,39.95373,-74.19792
+NM,New Mexico,Albuquerque,355,35.08449,-106.65114
+NV,Nevada,Las Vegas,585,36.17497,-115.13722
+NY,New York,New York City,162,40.71427,-74.00597
+OH,Ohio,Columbus,237,39.96118,-82.99879
+OK,Oklahoma,Tulsa,166,36.15398,-95.99277
+OR,Oregon,Portland,524,45.52345,-122.67621
+PA,Pennsylvania,Philadelphia,183,39.95238,-75.16362
+RI,Rhode Island,Providence,43,41.82399,-71.41283
+SC,South Carolina,Myrtle Beach,284,33.68906,-78.88669
+SD,South Dakota,Sioux Falls,65,43.54369,-96.72796
+TN,Tennessee,Nashville,160,36.16589,-86.78444
+TX,Texas,Houston,354,29.76328,-95.36327
+UT,Utah,Salt Lake City,200,40.76078,-111.89105
+VA,Virginia,Virginia Beach,165,36.85293,-75.97799
+VT,Vermont,Burlington,29,44.47588,-73.21207
+WA,Washington,Seattle,678,47.60621,-122.33207
+WI,Wisconsin,Milwaukee,118,43.0389,-87.90647
+WV,West Virginia,Huntington,40,38.41925,-82.44515
+WY,Wyoming,Cheyenne,43,41.13998,-104.82025
