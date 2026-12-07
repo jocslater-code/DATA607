@@ -29,6 +29,7 @@ library(lubridate)   # date parsing
 library(tidytext)    # tokenizing + sentiment lexicons (bing, afinn, nrc)
 library(httr2)       # API requests (geocoding + NASA POWER)
 library(jsonlite)
+library(ggwordcloud)
 library(MASS, exclude = "select")  # negative binomial regression (glm.nb)
 library(broom)       # tidy model output
 library(usmap)       # state maps
@@ -93,7 +94,7 @@ Each NUFORC report includes a free-text description, often several paragraphs lo
 The two API pulls are cached to CSV in the `data/` folder the first time the document renders, so later renders don't hit the APIs again. Delete those CSVs to re-download.
 
 ## NUFORC reports
-
+We load in the UFO reporting data.
 ```{r}
 #| label: load-nuforc
 
@@ -107,15 +108,8 @@ ufo_raw <- read_csv(nuforc_files, show_col_types = FALSE)
 glimpse(ufo_raw)
 ```
 
-The `stats` field is a single string holding the structured metadata. A typical one looks like this:
-
-```{r}
-#| label: stats-example
-ufo_raw$stats[1]
-```
-
 ## Census population
-
+We load in the US Census data. This is for use in doing per-capita analysis. Below is an example of the output of the census data.
 ```{r}
 #| label: load-census
 
@@ -123,8 +117,7 @@ pop_raw <- read_csv(file.path(data_dir, "apportionment.csv"),
                     show_col_types = FALSE)
 
 # Keep the 50 states and the decades that bracket the study window,
-# then linearly interpolate to get an annual population estimate
-# (2021 carries the 2020 Census count forward).
+# then carry values forward to get an annual population estimate for all years
 state_pop <- pop_raw %>%
   filter(`Geography Type` == "State", Name %in% state.name,
          Year >= 1990) %>%
@@ -149,18 +142,20 @@ state_pop %>% filter(state %in% c("CA", "WY")) %>%
 
 The cleaning steps:
 
-1. **Occurrence date and time.** These come from the `Occurred :` part of `stats`. The `date_time` column uses two-digit years and mixed formats, so I don't use it. About 0.3% of reports have no usable date and are dropped.
-2. **Scope.** Keep U.S. reports in one of the 50 states, with an occurrence year from 1990 to 2021.
-3. **Duplicates.** Drop reports whose text is an exact duplicate (repeat submissions).
-4. **Editor notes.** NUFORC's director adds bracketed notes such as `((NUFORC Note: Possibly a lens flare. PD))` to about 30% of reports. These are not the witness's words and would bias the sentiment toward skeptical vocabulary, so I strip them before any text analysis.
-5. **Shape.** Normalize capitalization ("light" and "Light" become one category) and fold rare shapes into "Other".
+1. **Occurrence date and time** These come from the `Occurred :` part of `stats`. About 0.3% of reports have no usable date and are dropped.
+2. **Scope** We are focused on U.S. reports in one of the 50 states, with an occurrence year from 1990 to 2021.
+3. **Duplicates** Drop reports whose text is an exact duplicate (repeat submissions).
+4. **Editor notes** NUFORC's director adds bracketed notes such as `((NUFORC Note: Possibly a lens flare. PD))` to about 30% of reports. Because these are not the witness's words, including them could bias the sentiment analysis, so I remove them from the accounts.
+5. **Keywords** Normalize capitalization ("light" and "Light" become one category). We also fold rare shapes into "Other".
 
 ```{r}
 #| label: clean-nuforc
 
+# Occurrence data and time
 occ <- str_match(ufo_raw$stats,
                  "Occurred : (\\d{1,2}/\\d{1,2}/\\d{4})(?:\\s+(\\d{1,2}):(\\d{2}))?")
 
+# Scope, Duplicates, Editor Notes, Keywords
 ufo <- ufo_raw %>%
   mutate(date  = mdy(occ[, 2]),
          hour  = as.integer(occ[, 3]),
@@ -200,11 +195,11 @@ tibble(
   kable_styling(full_width = FALSE)
 ```
 
-# Exploring when and where reports happen
+# When and where reports happen
 
 ```{r}
 #| label: fig-annual
-#| fig-cap: "Annual U.S. UFO reports, 1990–2021. NUFORC's online form (mid-1990s) drives the first surge. The 2012–2014 peak coincides with the sky-lantern fad (see @fig-term-trends), and the 2019–2020 rebound with the first Starlink launches."
+#| fig-cap: "Annual U.S. UFO reports, 1990–2021"
 
 ufo %>%
   count(year) %>%
@@ -220,8 +215,51 @@ ufo %>%
 ```
 
 ```{r}
+#| label: orange-lights
+
+# Sky lanterns look like silent orange lights from the ground, and few
+# witnesses use the word "lantern". As a proxy, flag reports that mention
+# "orange" together with a light / orb / ball / fireball, then compare the
+# years before the peak (2009-10) with the peak years (2012-14).
+orange_pat <- "\\borange\\b"
+light_pat  <- "\\b(lights?|orbs?|balls?|fireballs?)\\b"
+
+ufo_lights <- ufo %>%
+  filter(!is.na(text_clean)) %>%
+  mutate(txt      = str_to_lower(text_clean),
+         orange   = str_detect(txt, orange_pat) & str_detect(txt, light_pat),
+         lantern  = str_detect(txt, "lanterns?"),
+         fireball = shape == "Fireball")
+
+period_avg <- ufo_lights %>%
+  mutate(period = case_when(year %in% 2009:2010 ~ "before",
+                            year %in% 2012:2014 ~ "peak")) %>%
+  filter(!is.na(period)) %>%
+  group_by(period) %>%
+  summarise(years    = n_distinct(year),
+            all      = n() / years,
+            orange   = sum(orange) / years,
+            lantern  = sum(lantern) / years,
+            fireball = sum(fireball) / years,
+            other    = all - orange) %>%      # reports with no orange light
+  pivot_longer(all:other, names_to = "group", values_to = "per_year") %>%
+  dplyr::select(-years) %>%
+  pivot_wider(names_from = period, values_from = per_year) %>%
+  mutate(increase = peak - before,
+         share_of_increase = increase / increase[group == "all"])
+
+# numbers reused in the text
+lt_all     <- period_avg %>% filter(group == "all")
+lt_orange  <- period_avg %>% filter(group == "orange")
+lt_lantern <- period_avg %>% filter(group == "lantern")
+lt_other   <- period_avg %>% filter(group == "other")
+```
+
+NUFORC's online form (mid-1990s) drives the first surge. The 2012–2014 peak lines up with a rise in reports of orange lights and fireballs, which can be partially (although not completely) explained by a surge in sky-lantern sightings (see the lantern panel in @fig-term-trends). Reports describing an orange light, orb, ball, or fireball (what a lantern looks like from the ground) rose from about `r comma(round(lt_orange$before))` a year in 2009–10 to `r comma(round(lt_orange$peak))` a year in 2012–14, roughly a `r round(lt_orange$peak / lt_orange$before, 1)`-fold increase that accounts for about `r percent(lt_orange$share_of_increase, accuracy = 1)` of the overall rise. Reports that use the word "lantern" account for only `r percent(lt_lantern$share_of_increase, accuracy = 1)` (see @sec-appendix-lanterns). The 2019–2020 rebound lines up with the first Starlink launches (May 2019) and a jump in Starlink mentions (@fig-term-trends). That evidence is timing only, not proof of cause.
+
+```{r}
 #| label: fig-calendar
-#| fig-cap: "Seasonal, weekly, and hourly rhythm of reports. Reports peak in July, on Saturdays, and between 8 and 11 p.m. July 4th is by far the busiest day of the year, with New Year's Day second."
+#| fig-cap: "Seasonal, weekly, and hourly rhythm of reports"
 #| fig-height: 7
 
 p_month <- ufo %>% count(month) %>%
@@ -258,12 +296,13 @@ p_doy <- ufo %>%
 
 (p_month + p_wday) / (p_hour + p_doy)
 ```
+Reports peak in July, on Saturdays, and between 8 and 11 p.m. July 4th is by far the busiest day of the year, with New Year's Day second.
 
-Raw counts by state mostly track population, so I map reports **per 100,000 residents** instead of per square mile as I did in 606. Per capita is a better denominator here because reports come from people, not land area.
+Raw counts by state mostly track population, so I map reports per 100,000 residents instead of per square mile as I did in 606. Per capita is better here because reports come from people, not land area.
 
 ```{r}
 #| label: fig-map-percap
-#| fig-cap: "UFO reports per 100,000 residents (1990–2021 total, divided by mean population). Washington, Montana, Oregon, Vermont, and Alaska report at roughly four times the rate of Louisiana, Texas, Mississippi, Alabama, and New York."
+#| fig-cap: "UFO reports per 100,000 residents (1990–2021 total, divided by mean population)"
 
 state_rates <- ufo %>%
   count(state, name = "reports") %>%
@@ -278,7 +317,7 @@ plot_usmap(data = state_rates, values = "per_100k", color = "white",
   labs(title = "Reports per capita by state") +
   theme(legend.position = "right")
 ```
-
+Washington, Montana, Oregon, Vermont, and Alaska report at roughly four times the rate of the lowest states, Louisiana, Texas, Mississippi, Alabama, and New York
 ```{r}
 #| label: tbl-top-states
 #| tbl-cap: "Highest and lowest per-capita reporting states."
@@ -296,7 +335,12 @@ bind_rows(
 
 ## Tokenizing the accounts
 
-I split every cleaned account into words, drop numbers and standard English stop words (`tidytext::stop_words`), and keep the report `id` so every word can be traced back to its report's date, state, shape, and weather.
+I split every cleaned account into individual words (*tokens*) with `unnest_tokens()`. This also lowercases the text and strips punctuation, so "Bright," and "bright" count as the same word. Every word keeps its report `id`, so it can be traced back to that report's date, state, shape, and weather. Two kinds of words are then removed:
+
+- **Numbers** Any token containing a digit is dropped, such as "10", "3am", "1st", "747", or "2013". Times, dates, distances, and counts are already in the structured fields, they carry no sentiment, and if kept they would crowd the word counts with entries like "2" and "10".
+- **Stop words** These are the most common words in English, which hold a sentence together but say little about its content: "the", "and", "of", "it", "was", "that", "i". I use the standard list bundled with tidytext (`tidytext::stop_words`), which combines three published lists (onix, SMART, and Snowball) into `r n_distinct(stop_words$word)` unique words. Without this step, the most frequent words in every era would be "the" and "and", hiding the words that actually describe a sighting.
+
+NOTE: The stop-word list also contains negation and intensity words such as "not", "no", "never", and "very". Removing them is standard for word-count analysis, but it means the sentiment scores below cannot tell "bright" from "not bright" (see Limitations).
 
 ```{r}
 #| label: tokenize
@@ -322,7 +366,7 @@ tibble(
 
 ```{r}
 #| label: fig-top-words
-#| fig-cap: "The 25 most common content words. Witnesses describe light, color, motion, and compass direction far more than craft, beings, or feelings."
+#| fig-cap: "The 25 most common content words."
 #| fig-height: 6
 
 words %>%
@@ -333,14 +377,30 @@ words %>%
   scale_x_continuous(labels = comma, expand = expansion(mult = c(0, 0.05))) +
   labs(title = "Most common words in UFO accounts", x = "Occurrences", y = NULL)
 ```
+Witnesses describe light, color, motion, and compass direction far more than craft, beings, or feelings.
+
+```{r}
+#| label: fig-wordcloud
+#| fig-cap: "Word cloud of the 100 most common content words."
+#| fig-height: 5
+
+words %>%
+  count(word, sort = TRUE) %>%
+  slice_head(n = 100) %>%
+  ggplot(aes(label = word, size = n)) +
+  geom_text_wordcloud(color = col_main, seed = 607) +
+  scale_size_area(max_size = 18) +
+  theme_void()
+```
+
 
 ## How the vocabulary changed by era
 
-Raw frequency mostly shows words every report uses. **TF-IDF** (term frequency × inverse document frequency) treats each era as one "document" and surfaces the words that are *distinctive* to it.
+Raw frequency mostly shows words every report uses. TF-IDF (term frequency × inverse document frequency) treats each era as one "document" and surfaces the words that are *distinctive* to it.
 
 ```{r}
 #| label: fig-tfidf-era
-#| fig-cap: "Most distinctive words by era (TF-IDF). The 1990s show NUFORC hotline shorthand ('obj', 'repts') and Comet Hale-Bopp. The 2000s bring digital cameras, Iridium satellite flares, and the space shuttle. The 2010s bring drones, sky lanterns, iPhones, and YouTube. 2020–21 adds Starlink, SpaceX, and automated 'MADAR node' sensor reports."
+#| fig-cap: "Most distinctive words by era (TF-IDF)."
 #| fig-height: 7
 
 era_levels <- c("1990s", "2000s", "2010s", "2020–21")
@@ -366,12 +426,13 @@ word_era %>%
   scale_x_continuous(labels = NULL) +
   labs(title = "Distinctive words by era", x = "TF-IDF", y = NULL)
 ```
+The 1990s show NUFORC hotline shorthand ('obj', 'repts') before the online form was fully proliferated. The decade also features the Comet Hale-Bopp. The 2000s bring digital cameras, Iridium satellite flares, and the space shuttle. The 2010s bring drones, sky lanterns, iPhones, and YouTube. Most recently, 2020–21 adds Starlink, SpaceX, and automated 'MADAR node' sensor reports. The MADAR network is a group of sensors that monitor and record any electromagnetic anomalies associated with UFO sightings. 
 
-Each era's distinctive words are mostly *the technology of the time*, both the things people mistake for UFOs (Iridium flares, lanterns, drones, Starlink) and the tools they record them with (digital cameras, iPhones, YouTube). Misspellings like "disapeared" also surface, because TF-IDF rewards any word unique to one era. I track the share of reports per year that mention a handful of these terms (regex on the cleaned text):
+Each era's distinctive words are mostly the technology of the time, both the things people mistake for UFOs (Iridium flares, lanterns, drones, Starlink) and the tools they record them with (digital cameras, iPhones, YouTube). Lantern mentions peak in 2013, drone mentions climb from 2013 on, and Starlink and 'string of lights' jump in 2020–21. Triangle mentions steadily decline, while mentions of video or phones roughly quadruple. Misspellings like "disapeared" also surface, because TF-IDF rewards any word unique to one era. I track the share of reports per year that mention a handful of these terms (regex on the cleaned text).
 
 ```{r}
 #| label: fig-term-trends
-#| fig-cap: "Share of each year's reports that mention selected terms (note each panel's own y-axis). Lantern mentions peak in 2013, drone mentions climb from 2013 on, and Starlink and 'string of lights' jump in 2020–21. Triangle mentions steadily decline, while mentions of video or phones roughly quadruple."
+#| fig-cap: "Share of each year's reports that mention selected terms"
 #| fig-height: 6
 
 terms <- c(
@@ -401,15 +462,16 @@ ggplot(term_year, aes(year, share)) +
        y = "Share of reports")
 ```
 
+
 # Sentiment analysis
 
 ## Adapting the lexicons to UFO language
 
-General-purpose sentiment lexicons were built for product reviews and social media, and they misread this domain. Running Bing as-is shows the problem: the single biggest "negative" word is **object**, and the biggest "positive" word is **bright**.
+The general-purpose sentiment lexicons were built for product reviews and social media - they struggle in this domain. We can see the problem demonstrated below. Running Bing as-is shows the the single biggest "negative" word is object, and the biggest "positive" word is bright. Many of these words are just physical descriptions of a light in the sky, not feelings. For words that, in a UFO account, describe what was *seen* (brightness, speed, sound, sky conditions, motion) rather than how the witness *felt*, I cast them as neutral stop-words. Emotional words such as *strange*, *weird*, *scared*, *amazing*, and *beautiful* stay in. The same exclusion list is applied to all three lexicons. 
 
 ```{r}
 #| label: fig-lexicon-problem
-#| fig-cap: "Top contributors to Bing sentiment before adjustment. Many are physical descriptions of a light in the sky, not feelings."
+#| fig-cap: "Top contributors to Bing sentiment before adjustment."
 #| fig-height: 5
 
 bing <- get_sentiments("bing") %>% distinct(word, .keep_all = TRUE)
@@ -429,7 +491,7 @@ words %>%
        x = "Occurrences", y = NULL)
 ```
 
-I removed words that, in a UFO account, describe what was *seen* (brightness, speed, sound, sky conditions, motion) rather than how the witness *felt*. Emotional words such as *strange*, *weird*, *scared*, *amazing*, and *beautiful* stay in. The same exclusion list is applied to all three lexicons.
+
 
 ```{r}
 #| label: domain-stopwords
@@ -474,7 +536,7 @@ tibble(lexicon = c("Bing", "AFINN", "NRC"),
 
 ```{r}
 #| label: fig-lexicon-adjusted
-#| fig-cap: "Top contributors after adjustment. What remains is genuinely evaluative or emotional."
+#| fig-cap: "Top contributors after adjustment. "
 #| fig-height: 5
 
 words %>%
@@ -496,7 +558,7 @@ words %>%
 
 For each report I compute:
 
-- **AFINN score per 100 words**: the sum of AFINN values (−5 to +5) divided by the report's word count. Normalizing matters because long reports would otherwise dominate.
+- **AFINN score per 100 words**: the sum of AFINN values (−5 to +5) divided by the report's word count. Normalizing is important because long reports would otherwise dominate.
 - **Bing net share**: (positive − negative) / (positive + negative) words. It ranges from −1 to +1 and is undefined when a report has no lexicon words.
 - **NRC emotions**: the share of the report's words tied to each of eight emotions.
 
@@ -550,7 +612,7 @@ ufo_sent %>%
 
 ```{r}
 #| label: fig-sent-dist
-#| fig-cap: "Distribution of report-level sentiment (AFINN per 100 words, trimmed to the central 98%). About half of all reports score exactly zero (purely descriptive), and net-negative reports outnumber net-positive ones roughly 3 to 2."
+#| fig-cap: "Distribution of report-level sentiment (AFINN per 100 words, trimmed to the central 98%). "
 
 ufo_sent %>%
   filter(between(afinn_per100, quantile(afinn_per100, 0.01),
@@ -563,12 +625,13 @@ ufo_sent %>%
   labs(title = "Report sentiment", x = "AFINN score per 100 words",
        y = "Reports")
 ```
+About half of all reports score exactly zero (purely descriptive), and net-negative reports outnumber net-positive ones roughly 3 to 2."
 
 ## Sentiment over time
 
 ```{r}
 #| label: fig-sent-year
-#| fig-cap: "Average sentiment by year with 95% confidence intervals. Both lexicons show a volatile, more negative early 1990s (especially 1995) and a remarkably stable, mildly negative tone from 1997 on."
+#| fig-cap: "Average sentiment by year with 95% confidence intervals."
 #| fig-height: 5
 
 sent_year <- ufo_sent %>%
@@ -596,7 +659,7 @@ p_bing <- ggplot(sent_year, aes(year, Bing)) +
 p_afinn + p_bing
 ```
 
-The 1995 dip has a data explanation rather than a cultural one. That year's reports are dominated by NUFORC's telephone-hotline summaries, short notes written by staff in shorthand ("Man (frmr. mil. pilot) looks SW from bathroom window, sees 5-6 bright objs."). Their median length is about 130 characters, versus 800–1,200 in other years, so a single emotional word moves the per-100-words score a lot.
+Both lexicons show a volatile, more negative early 1990s (especially 1995) and a remarkably stable, mildly negative tone from 1997 on. The 1995 dip has a data explanation rather than a cultural one. We can see NUFORC's transition from hotline reporting to online reporting. That year's reports are dominated by NUFORC's telephone-hotline summaries, short notes written by staff in shorthand ("Man (frmr. mil. pilot) looks SW from bathroom window, sees 5-6 bright objs."). Their median length is about 130 characters, versus 800–1,200 in other years, so a single emotional word dominates the per-100-words score much more than the written descriptions.
 
 A linear trend makes the same point. Across all years there is a small positive slope, but it comes almost entirely from the noisy pre-1997 years. From 1997 on, the slope is essentially zero.
 
@@ -609,18 +672,18 @@ trend_1997 <- lm(afinn_per100 ~ year, data = filter(ufo_sent, year >= 1997))
 bind_rows(
   tidy(trend_all,  conf.int = TRUE) %>% mutate(period = "1990–2021"),
   tidy(trend_1997, conf.int = TRUE) %>% mutate(period = "1997–2021")
-) %>%
-  filter(term == "year") %>%
-  transmute(period,
-            `change per decade` = round(estimate * 10, 3),
-            `95% CI (per decade)` = sprintf("%.3f – %.3f", conf.low * 10, conf.high * 10),
-            `p-value` = format.pval(p.value, digits = 2)) %>%
-  kable() %>% kable_styling(full_width = FALSE)
+) #%>%
+  #filter(term == "year") %>%
+  #transmute(period,
+  #          `change per decade` = round(estimate * 10, 3),
+  #          `95% CI (per decade)` = sprintf("%.3f – %.3f", conf.low * 10, conf.high * 10),
+  #          `p-value` = format.pval(p.value, digits = 2)) %>%
+  #kable() %>% kable_styling(full_width = FALSE)
 ```
 
 ```{r}
 #| label: fig-nrc-year
-#| fig-cap: "NRC emotion words as a share of all words, by year. Trust and anticipation are the most common emotion categories, followed by fear. Most emotions decline slightly through the 1990s and then hold flat, so accounts became a little less emotionally charged overall."
+#| fig-cap: "NRC emotion words as a share of all words, by year."
 #| fig-height: 5
 
 ufo_sent %>%
@@ -638,12 +701,13 @@ ufo_sent %>%
   labs(title = "Emotion vocabulary over time (NRC)", x = NULL,
        y = "Share of words")
 ```
+Trust and anticipation are the most common emotion categories, followed by fear. Most emotions decline slightly through the 1990s and then hold flat, so accounts became a little less emotionally charged overall.
 
 ## Sentiment by shape, time of day, and state
 
 ```{r}
 #| label: fig-sent-shape
-#| fig-cap: "Mean AFINN sentiment by reported shape (±95% CI). Fireballs, spheres, and lights (shapes that often turn out to be lanterns, flares, or satellites) read least negative. Structured 'craft' shapes (triangles, disks, cigars, diamonds) read more negative, and 'Unknown' is the most negative by far."
+#| fig-cap: "Mean AFINN sentiment by reported shape."
 #| fig-height: 5.5
 
 ufo_sent %>%
@@ -658,10 +722,12 @@ ufo_sent %>%
   labs(title = "Sentiment by reported shape",
        x = "Mean AFINN per 100 words", y = NULL)
 ```
+Fireballs, spheres, and lights (shapes that often turn out to be lanterns, flares, or satellites) read least negative. Structured 'craft' shapes (triangles, disks, cigars, diamonds) read more negative, and 'Unknown' is the most negative by far.
+
 
 ```{r}
 #| label: fig-sent-tod
-#| fig-cap: "Sentiment and emotion by time of day. Late-night (10 p.m.–5 a.m.) accounts are the most negative and evening accounts the least. The share of fear words barely differs across the day (about 0.8–0.9% of words)."
+#| fig-cap: "Sentiment and emotion by time of day."
 #| fig-height: 4
 
 tod <- ufo_sent %>%
@@ -681,14 +747,15 @@ p_tod1 <- ggplot(tod, aes(time_of_day, AFINN)) +
 p_tod2 <- ggplot(tod, aes(time_of_day, fear)) +
   geom_col(fill = col_main, width = 0.6) +
   scale_y_continuous(labels = percent_format(accuracy = 0.1)) +
-  labs(title = "Fear words (share of all words)", x = NULL, y = NULL)
+  labs(title = "NRC fear words (share of all words)", x = NULL, y = NULL)
 
 p_tod1 + p_tod2
 ```
+Late-night (10 p.m.–5 a.m.) accounts are the most negative and evening accounts the least. The share of fear words barely differs across the day (about 0.8–0.9% of words).
 
 ```{r}
 #| label: fig-sent-map
-#| fig-cap: "Mean report sentiment by state. The diverging scale is centered on the national mean: blue states write more positively than average, orange more negatively. Small states rest on only a few hundred reports, so differences of ±0.1 are within noise."
+#| fig-cap: "Mean report sentiment by state. The diverging scale is centered on the national mean: blue states write more positively than average, orange more negatively."
 
 state_sent <- ufo_sent %>%
   group_by(state) %>%
@@ -702,12 +769,12 @@ plot_usmap(data = state_sent, values = "afinn", color = "white",
   labs(title = "Where accounts are more positive or negative") +
   theme(legend.position = "right")
 ```
-
+Small states rest on only a few hundred reports, so differences of ±0.1 are within noise. At opposite ends of the spectrum, Alaska seems to have more negative accounts while New Mexico has the most positive accounts (likely due to their storied history with UFO sightings).
 # Weather data
 
 ## Choosing a weather location for each state
 
-NUFORC gives only city and state, with no coordinates, and geocoding 20,000+ distinct city names would be slow and unreliable. As a compromise, I geocode **the city with the most UFO reports in each state** with the Open-Meteo Geocoding API and use it as that state's weather station. Using the most-reporting city puts the station where the reports actually come from (Seattle rather than central Washington, Phoenix rather than geographic Arizona).
+NUFORC gives only city and state, with no coordinates, and geocoding 20,000+ distinct city names would be slow and unreliable. As a compromise, I geocode the city with the most UFO reports in each state with the Open-Meteo Geocoding API and use it as that state's weather station. Using the most-reporting city puts the station where the reports actually come from (Seattle rather than central Washington, Phoenix rather than geographic Arizona).
 
 ```{r}
 #| label: geocode
@@ -766,7 +833,7 @@ locations %>%
 
 ## Pulling daily weather from NASA POWER
 
-The NASA POWER Daily API serves MERRA-2 reanalysis and satellite-derived variables for any coordinate, back to 1981, with no API key. I request one 32-year daily series per state:
+I requested one 32-year daily series per state back to 1981 from the NASA POWER Daily API:
 
 | Variable | Meaning | Units |
 |---|---|---|
@@ -824,7 +891,7 @@ weather %>%
 
 ## Building the state-day panel
 
-To study *what makes a report more likely*, I need the days with **zero** reports too. I build a complete grid of 50 states × 11,688 days, attach the report count (0 on most days), the weather, population, and calendar features.
+To study what makes a report more likely, I need to account for the days with zero reports too. I build new data frame of a complete grid of 50 states × 11,688 days, attach the report count (0 on most days), the weather, population, and calendar features.
 
 ```{r}
 #| label: panel
@@ -867,13 +934,13 @@ tibble(`state-days` = nrow(panel),
   kable_styling(full_width = FALSE)
 ```
 
-The variance is well above the mean, which is overdispersion. A plain Poisson model would understate the standard errors, so I use **negative binomial** regression.
+The variance is well above the mean, which is more than a standard statistical model would expect. A plain Poisson model would understate the standard errors, so I use negative binomial regression (Pascal distribution) for the weather analysis.
 
 ## A first look: cloud cover and rain
 
 ```{r}
 #| label: fig-wx-raw
-#| fig-cap: "Unadjusted relationship between weather and reports. The report rate on the clearest days is about 2.5 times the rate on fully overcast days, and dry days see about 50% more reports than rainy ones."
+#| fig-cap: "Unadjusted relationship between weather and reports."
 #| fig-height: 4
 
 p_cloud <- panel %>%
@@ -897,14 +964,15 @@ p_rain <- panel %>%
 
 p_cloud + p_rain + plot_layout(widths = c(2.2, 1))
 ```
-
-But clear days are also more common in summer and in certain states, so the raw picture mixes weather with season and location. The regression separates them.
+The report rate on the clearest days is about 2.5 times the rate on fully overcast days. Dry days see about 50% more reports than rainy ones. However, clear days are also more common in summer and in certain states, so the raw, unadjusted picture mixes weather with season and location. The regression analysis separates them.
 
 # Modeling report counts: location, date, and weather
-
+The equation below is the regression model used in this analysis. It says how many reports to expect in one state on one day, given that state's population, location, date and weather
 $$
 \log E[\text{reports}_{s,d}] = \log(\text{pop}_{s,y}) + \alpha_s + \gamma_y + \text{month}_d + \text{weekday}_d + \text{holiday}_d + \beta_1\,\text{cloud}_{s,d} + \beta_2\,\text{rain}_{s,d} + \beta_3\,\text{tmax}_{s,d} + \beta_4\,\text{wind}_{s,d}
 $$
+
+**Reading the equation.** The left side is the *expected* (average) number of reports in state $s$ on day $d$, one of the 584,400 state-days. The model is written on the log scale for two reasons. The prediction can never be negative, and terms that *add* on the log scale *multiply* the expected count. So each factor raises or lowers reports by a percentage rather than by a fixed number, which matters because states differ so much in size. Each effect is estimated with all the other terms held constant.
 
 - **Population offset**: models the report *rate* per resident.
 - **State fixed effects** ($\alpha_s$): location, absorbing everything stable about a state (latitude, dark skies, culture, military bases).
@@ -941,6 +1009,10 @@ irr <- tidy(nb_fit) %>%
          conf.high = exp(estimate + 1.96 * std.error),
          estimate  = exp(estimate))
 ```
+
+**Worked example.** The cloud IRR is `r round(irr$estimate[irr$term == "cloud10"], 3)`. Each extra 10 points of cloud cover leaves about `r percent(irr$estimate[irr$term == "cloud10"], accuracy = 0.1)` of the expected reports. The rain IRR is `r round(irr$estimate[irr$term == "rainyTRUE"], 3)`. Because effects multiply, a rainy day with 30 more points of cloud cover is predicted to have `r round(irr$estimate[irr$term == "rainyTRUE"], 3)` × `r round(irr$estimate[irr$term == "cloud10"], 3)`³ ≈ `r round(irr$estimate[irr$term == "rainyTRUE"] * irr$estimate[irr$term == "cloud10"]^3, 2)` times the reports, about `r percent(1 - irr$estimate[irr$term == "rainyTRUE"] * irr$estimate[irr$term == "cloud10"]^3, accuracy = 1)` fewer.
+
+**Why negative binomial.** The equation only describes the *average* count. The negative binomial distribution describes how the actual daily counts scatter around that average. It allows more scatter than a Poisson model, and the estimated dispersion θ ≈ `r round(theta_hat, 2)` measures how much (smaller θ means more scatter). Because counts vary far more than their mean (see the overdispersion check above), a Poisson model would make the results look more certain than they are.
 
 ```{r}
 #| label: tbl-weather-irr
@@ -1180,3 +1252,52 @@ Nielsen, F. Å. (2011). A new ANEW: Evaluation of a word list for sentiment anal
 Mohammad, S. M., & Turney, P. D. (2013). Crowdsourcing a word–emotion association lexicon. *Computational Intelligence, 29*(3), 436–465. (NRC lexicon)
 
 Venables, W. N., & Ripley, B. D. (2002). *Modern applied statistics with S* (4th ed.). Springer. (MASS::glm.nb)
+
+# Appendix: Sky lanterns and the 2012–2014 peak {#sec-appendix-lanterns}
+
+The lantern panel in @fig-term-trends shows *timing*, but few witnesses actually write the word "lantern". Someone who recognized a lantern usually wouldn't file a UFO report at all. What a lantern looks like from the ground is a silent orange light, orb, or fireball drifting across the sky. So as a broader proxy, I flag any report that mentions **orange** together with a light, orb, ball, or fireball (code in the `orange-lights` chunk under @fig-annual). I then compare the years just before the peak (2009–2010) with the peak years (2012–2014).
+
+```{r}
+#| label: tbl-orange-lights
+#| tbl-cap: "Average reports per year before and during the 2012–2014 peak. Rows overlap: most 'lantern' and 'Fireball' reports are also orange-light reports."
+
+period_avg %>%
+  mutate(group = recode(group,
+    all      = "All reports",
+    orange   = "Orange light / orb / ball / fireball (text)",
+    lantern  = "Mentions \"lantern\"",
+    fireball = "Shape = Fireball",
+    other    = "All other reports (no orange light)")) %>%
+  transmute(Reports = group,
+            `2009–10 (per year)` = round(before),
+            `2012–14 (per year)` = round(peak),
+            Increase = round(increase),
+            `Share of total increase` = percent(share_of_increase, accuracy = 1)) %>%
+  kable(format.args = list(big.mark = ",")) %>%
+  kable_styling(full_width = FALSE)
+```
+
+```{r}
+#| label: fig-orange-lights
+#| fig-cap: "Annual reports describing an orange light, orb, ball, or fireball, vs. all other reports. Orange-light reports roughly triple into the 2012–2014 peak (shaded) and then fall back, but other reports rise too."
+
+orange_year <- ufo_lights %>%
+  count(year, orange) %>%
+  mutate(group = if_else(orange, "Orange light / orb / fireball",
+                         "All other reports"))
+
+ggplot(orange_year, aes(year, n, color = group)) +
+  annotate("rect", xmin = 2011.5, xmax = 2014.5, ymin = -Inf, ymax = Inf,
+           fill = "grey90", alpha = 0.6) +
+  geom_line(linewidth = 1) +
+  scale_color_manual(values = c("All other reports" = col_main,
+                                "Orange light / orb / fireball" = col_second),
+                     name = NULL) +
+  scale_x_continuous(breaks = seq(1990, 2020, 5)) +
+  scale_y_continuous(labels = comma) +
+  labs(title = "Orange-light reports vs. everything else",
+       x = NULL, y = "Reports") +
+  theme(legend.position = "top")
+```
+
+Between 2009–10 and 2012–14, annual reports rose by about `r comma(round(lt_all$increase))`. Reports that say "lantern" outright added only `r comma(round(lt_lantern$increase))` a year (`r percent(lt_lantern$share_of_increase, accuracy = 1)` of the rise). Orange-light reports added about `r comma(round(lt_orange$increase))` a year, roughly `r percent(lt_orange$share_of_increase, accuracy = 1)` of the rise, and fell back afterward along with lantern mentions. That fits the explanation that lanterns account for a real share of the peak. Fireball-shaped reports and July 4th and New Year's reports (the main lantern-release nights) rose over the same years. The proxy is crude, though. Some orange lights are flares, aircraft, or the Moon, and some lantern sightings aren't described as orange. Other reports also grew by about `r comma(round(lt_other$increase))` a year, so lanterns explain part of the peak, not all of it.
