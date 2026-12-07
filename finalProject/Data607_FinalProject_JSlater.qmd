@@ -1,6 +1,6 @@
 ---
 title: "What Witnesses Say, and When They Say It"
-subtitle: "Sentiment, location, date, and weather in U.S. UFO reports, 1990–2021"
+subtitle: "Sentiment, location, date, weather, and military installations in U.S. UFO reports, 1990–2021"
 author: "Jocelyn Slater"
 date: today
 format:
@@ -37,6 +37,8 @@ library(patchwork)   # combining plots
 library(scales)
 library(knitr)
 library(kableExtra)
+library(sf)          # map geometry: base outlines, counties, distances
+library(rvest)       # web scraping (Wikipedia list of bases)
 
 # Folder that holds the raw files and the cached API pulls
 data_dir <- "data"
@@ -66,9 +68,9 @@ theme_set(
 
 In my DATA 606 project I asked whether meteorite falls explain UFO sighting counts. They did not, and the project left two loose ends: the long written accounts that come with every report went unread, and the 1990s explosion in report volume made it hard to say anything about trends across the whole twentieth century. This project picks up both threads for 1990–2021, the period after the internet made reporting easy and when daily weather records are complete.
 
-I combined three sources: 112,000 deduplicated U.S. reports from the National UFO Reporting Center (NUFORC), daily weather for each state pulled from the NASA POWER API (at a location chosen by geocoding each state's most-reporting city through the Open-Meteo geocoding API), and Census state populations. I scored every written account with three sentiment lexicons, after finding that off-the-shelf lexicons misread UFO vocabulary ("object" is "negative" and "bright" is "positive" in Bing). Then I modeled 584,000 state-days of report counts with negative binomial regression.
+I combined three sources: 112,000 deduplicated U.S. reports from the National UFO Reporting Center (NUFORC), daily weather for each state pulled from the NASA POWER API (at a location chosen by geocoding each state's most-reporting city through the Open-Meteo geocoding API), and Census state populations. For the county-level question I added Census military installation boundaries, branch labels scraped from Wikipedia, and Census county files. I scored every written account with three sentiment lexicons, after finding that off-the-shelf lexicons misread UFO vocabulary ("object" is "negative" and "bright" is "positive" in Bing). Then I modeled 584,000 state-days of report counts with negative binomial regression, and 3,142 counties' reporting rates against their distance to the nearest military installation.
 
-About half of all accounts are purely descriptive. Among the rest, negative outnumbers positive, driven by words like *strange*, *odd*, and *weird* more than by fear. That tone has been stable since 1997. The vocabulary has not: each era's distinctive words are the technology of its time, from Iridium flares and lanterns to drones and Starlink. For report counts, the reporting-accessibility trend and location matter most. Weather comes next: each 10-point rise in cloud cover lowers expected reports by about 7%, and rain by about 15%. Calendar effects are sharp but narrow. July 4th brings about five times the expected reports, New Year's about 2.6 times, and Saturdays about 40% more than Mondays. Weather has only a faint link to how a witness *feels* about a sighting. The overall picture is that UFO reports track when people are outside with a clear view of the sky, and the words they use track what people are putting in the sky.
+About half of all accounts are purely descriptive. Among the rest, negative outnumbers positive, driven by words like *strange*, *odd*, and *weird* more than by fear. That tone has been stable since 1997. The vocabulary has not: each era's distinctive words are the technology of its time, from Iridium flares and lanterns to drones and Starlink. For report counts, the reporting-accessibility trend and location matter most. Weather comes next: each 10-point rise in cloud cover lowers expected reports by about 7%, and rain by about 15%. Calendar effects are sharp but narrow. July 4th brings about five times the expected reports, New Year's about 2.6 times, and Saturdays about 40% more than Mondays. Proximity to military installations in general, and to Air Force bases in particular, makes no detectable difference once population density is accounted for. Counties containing or within 25 miles of a test or training range, however, report about 20–30% more. The overall picture is that UFO reports track when people are outside with a clear view of the sky, and the words they use track what people are putting in the sky.
 
 # Introduction
 
@@ -80,7 +82,7 @@ Each NUFORC report includes a free-text description, often several paragraphs lo
 
 1. **Language and sentiment.** What do witnesses write about, how do they feel about it, and has that changed between 1990 and 2021? Does sentiment differ by the reported shape, the time of day, or the state?
 2. **Location, date, and weather.** After accounting for population, how do state, season, day of week, holidays, and daily weather (cloud cover, precipitation, temperature, wind) relate to the number of reports on a given day?
-3. **Weather and sentiment.** Do people write about their sightings differently depending on the weather that day?
+3. **Military installations.** After accounting for population, population density, and state, do counties close to military installations report more sightings per resident? Does it matter whether the installation is an Air Force base or a test and training range?
 
 # Data acquisition
 
@@ -90,8 +92,12 @@ Each NUFORC report includes a free-text description, often several paragraphs lo
 | U.S. Census Bureau apportionment tables | State resident population by decade, 1910–2020 | CSV download |
 | Open-Meteo Geocoding API | Latitude/longitude for one representative city per state | REST API, JSON |
 | NASA POWER Daily API | Daily max/min temperature, precipitation, cloud amount, wind speed, humidity, 1990–2021 | REST API, JSON, one request per state |
+| Census TIGER/Line military installations (2023) | Boundaries and names of 858 military installations | Shapefile download |
+| Wikipedia, *List of United States military bases* | Branch and state for 443 domestic bases | Web scrape (`rvest`) |
+| Census Gazetteer files (2020) | Coordinates of every place and county subdivision; county land area | Download |
+| Census county boundaries and centers of population (2020) | County outlines, 2020 population, population-weighted center | Download |
 
-The two API pulls are cached to CSV in the `data/` folder the first time the document renders, so later renders don't hit the APIs again. Delete those CSVs to re-download.
+The two API pulls are cached to CSV in the `data/` folder the first time the document renders, so later renders don't hit the APIs again. Delete those CSVs to re-download. The military-installation files and the Wikipedia page are saved to `data/military/` the same way.
 
 ## NUFORC reports
 We load in the UFO reporting data.
@@ -770,6 +776,7 @@ plot_usmap(data = state_sent, values = "afinn", color = "white",
   theme(legend.position = "right")
 ```
 Small states rest on only a few hundred reports, so differences of ±0.1 are within noise. At opposite ends of the spectrum, Alaska seems to have more negative accounts while New Mexico has the most positive accounts (likely due to their storied history with UFO sightings).
+
 # Weather data
 
 ## Choosing a weather location for each state
@@ -1138,56 +1145,452 @@ map_dfr(names(blocks), function(b) {
 
 The ranking is clear. The **year** effects (reporting accessibility and media waves) matter most, followed by **state**. **Weather** is the third most important block, and cloud cover alone outranks all holidays combined. Holiday effects are huge on the day they occur, but July 4th and New Year's are only 3 days a year, so they explain less overall. Month adds surprisingly little once temperature is in the model, because temperature already carries most of the seasonal signal.
 
-# Does the weather change *how* people describe a sighting?
+# Military installations and reporting rates {#sec-military}
 
-The last question links the two halves: given that a report was filed, is its tone related to that day's weather? I regress report-level AFINN sentiment on the same weather variables, plus shape, time of day, year, and state, so weather is not standing in for those.
+A common explanation for UFO reports is that witnesses are seeing military aircraft, weapons tests, or flares. If so, counties near military installations should report more sightings per resident than similar counties far from one. The state fixed effects in the daily model absorb any *statewide* military presence, but they cannot see a pattern *within* a state. So this section moves from states to the 3,142 counties.
+
+## Acquiring the installation data
+
+I use two sources for military installations:
+
+- **Census TIGER/Line military installations (2023).** This official shapefile has the outline of 858 installations, so distance can be measured to a base's edge rather than to a single point. Its names are abbreviated ("Ft Bliss", "Cannon AFB", "Atlantic City Iap"), and it does not say which branch runs each one.
+- **Wikipedia's "List of United States military bases".** I scrape this page with `rvest`. Each base is listed under a branch heading (Army, Air Force, Navy...) and a state heading, which supplies the branch the Census file is missing. The page is saved to `data/military/` on the first render, so later renders use the same copy.
+
+The Census Gazetteer files and county boundaries used below come from the same Census download step.
 
 ```{r}
-#| label: sent-weather
+#| label: mil-download
+mil_dir <- file.path(data_dir, "military")
+dir.create(mil_dir, showWarnings = FALSE)
 
-sent_wx <- ufo_sent %>%
-  left_join(weather, by = c("state", "date")) %>%
-  mutate(cloud10 = cloud / 10, rainy = precip >= 1, tmax5 = tmax / 5,
-         year_f = factor(year)) %>%
-  drop_na(cloud, precip, tmax, wind, time_of_day)
+census_files <- c(
+  # military installation boundaries (TIGER/Line 2023)
+  "tl_2023_us_mil.zip" = "https://www2.census.gov/geo/tiger/TIGER2023/MIL/tl_2023_us_mil.zip",
+  # county boundaries (cartographic, 1:500k)
+  "cb_2020_us_county_500k.zip" = "https://www2.census.gov/geo/tiger/GENZ2020/shp/cb_2020_us_county_500k.zip",
+  # coordinates of every Census place and county subdivision, and county land area
+  "2020_Gaz_place_national.zip" = "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2020_Gazetteer/2020_Gaz_place_national.zip",
+  "2020_Gaz_cousubs_national.zip" = "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2020_Gazetteer/2020_Gaz_cousubs_national.zip",
+  "2020_Gaz_counties_national.zip" = "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2020_Gazetteer/2020_Gaz_counties_national.zip",
+  # 2020 county population and the county's center of population
+  "CenPop2020_Mean_CO.txt" = "https://www2.census.gov/geo/docs/reference/cenpop2020/county/CenPop2020_Mean_CO.txt"
+)
+for (f in names(census_files)) {
+  dest <- file.path(mil_dir, f)
+  if (!file.exists(dest)) download.file(census_files[[f]], dest, mode = "wb", quiet = TRUE)
+}
 
-sent_fit <- lm(afinn_per100 ~ cloud10 + rainy + tmax5 + wind +
-                 shape + time_of_day + year_f + state,
-               data = sent_wx)
+mil_raw <- st_read(paste0("/vsizip/", file.path(mil_dir, "tl_2023_us_mil.zip")), quiet = TRUE) %>%
+  st_make_valid() %>%
+  dplyr::select(AREAID, FULLNAME)
+counties_sf <- st_read(paste0("/vsizip/", file.path(mil_dir, "cb_2020_us_county_500k.zip")), quiet = TRUE) %>%
+  filter(STUSPS %in% state.abb) %>%
+  dplyr::select(GEOID, STUSPS)
+cat(nrow(mil_raw), "installations;", nrow(counties_sf), "counties\n")
+```
 
-tidy(sent_fit, conf.int = TRUE) %>%
-  filter(term %in% c("cloud10", "rainyTRUE", "tmax5", "wind")) %>%
-  transmute(Effect = label_terms[term],
-            Estimate = round(estimate, 3),
-            `95% CI` = sprintf("%.3f – %.3f", conf.low, conf.high),
-            `p-value` = format.pval(p.value, digits = 2)) %>%
-  kable() %>% kable_styling(full_width = FALSE)
+```{r}
+#| label: tbl-wiki-bases
+#| tbl-cap: "Domestic installations scraped from Wikipedia, by the branch heading they are listed under."
+wiki_file <- file.path(mil_dir, "wikipedia_us_military_bases.html")
+if (!file.exists(wiki_file)) {
+  request("https://en.wikipedia.org/wiki/List_of_United_States_military_bases") %>%
+    req_user_agent("DATA607 student project (R httr2)") %>%
+    req_perform(path = wiki_file)
+}
 
-glance(sent_fit) %>%
-  dplyr::select(r.squared, adj.r.squared, nobs) %>%
-  kable(digits = 4, format.args = list(big.mark = ",")) %>%
+wiki_page <- read_html(wiki_file)
+items <- html_elements(wiki_page, xpath = "//li")
+
+# Each list item sits under a section (h2), a branch (h3), and a state (h4) heading
+wiki_bases <- tibble(
+  section = html_text2(html_element(items, xpath = "preceding::h2[1]")),
+  branch  = html_text2(html_element(items, xpath = "preceding::h3[1]")),
+  state   = html_text2(html_element(items, xpath = "preceding::h4[1]")),
+  name    = html_text2(items)
+) %>%
+  filter(section == "Domestic bases") %>%
+  mutate(
+    branch = recode(branch,
+      "Domestic joint bases"       = "Joint",
+      "United States Air Force"    = "Air Force",
+      "United States Space Force"  = "Air Force",   # Space Force bases were Air Force until 2019-21
+      "United States Army"         = "Army",
+      "United States Navy"         = "Navy",
+      "United States Marine Corps" = "Marine Corps"),
+    state = state.abb[match(str_remove(state, " (army|air force|naval|marine|space force) bases$"),
+                            state.name)])
+
+wiki_bases %>% count(branch, sort = TRUE) %>%
+  kable(col.names = c("Branch (Wikipedia section)", "Installations")) %>%
+  kable_styling(full_width = FALSE)
+```
+
+## Labeling installations by branch and type
+
+Each Census installation gets a branch label in two steps:
+
+1. **From its own name**, when the name says it outright: "AFB", "Air National Guard", or "Airport" (Air National Guard units fly from civilian airports) means Air Force; "Naval" or "NAS" means Navy; "Ft", "Army", or "Arsenal" means Army; and so on.
+2. **From Wikipedia**, for the rest. I compare the *distinctive* words in each name (dropping common words like "air", "base", and "fort"), take the most similar Wikipedia entry, and accept it only if at least half the distinctive words match (Jaccard similarity ≥ 0.5) and the two are in the same state.
+
+The installation's own name is used first because fuzzy matching makes mistakes. For example, "Stewart Air Guard Station" (Air Force) best matches Wikipedia's "Fort Stewart" (Army). Wikipedia fills in names like "Grissom Arb", "McGhee Tyson Arprt", and "White Sands Missile Range".
+
+I also flag **test and training ranges**: installations whose name includes *range*, *proving ground*, *test*, *missile*, *gunnery*, *bombing*, *warfare center*, *maneuver*, or *training area*. These are where aircraft, weapons, and flares are actually tested and used, often at night.
+
+```{r}
+#| label: tbl-mil-label
+#| tbl-cap: "Where each installation's branch label came from (50 states only)."
+# Spell out the abbreviations the Census file uses, so names can be compared
+expand_names <- function(x) x %>% str_to_lower() %>%
+  str_remove_all("\\[.*?\\]|\\(.*?\\)") %>% str_remove(" [–-] .*$") %>%
+  str_replace_all(c("\\bft\\b" = "fort", "\\bcp\\b" = "camp", "\\bafb\\b" = "air force base",
+                    "\\bafs\\b" = "air force station", "\\bng\\b" = "national guard",
+                    "\\bnas\\b" = "naval air station", "\\bnb\\b" = "naval base",
+                    "\\bmcas\\b" = "marine corps air station", "\\bctr\\b" = "center",
+                    "\\bsta\\b" = "station", "\\bdep\\b" = "depot", "\\bts\\b" = "training site")) %>%
+  str_replace_all("[^a-z ]", " ") %>% str_squish()
+
+# Words like "air", "base", or "fort" appear in hundreds of names, so only the
+# distinctive words (e.g. "nellis", "white sands") are used for matching
+generic_words <- c("air", "force", "base", "station", "naval", "navy", "fort", "camp", "army",
+                   "national", "guard", "marine", "corps", "joint", "field", "center",
+                   "training", "site", "military", "reservation", "of", "the", "and", "annex",
+                   "reserve", "space", "us", "united", "states", "airport", "international", "regional")
+distinctive <- function(x) map(str_split(expand_names(x), " "), ~ setdiff(.x, generic_words))
+jaccard <- function(a, b) if (length(a) == 0 || length(b) == 0) 0 else
+  length(intersect(a, b)) / length(union(a, b))
+
+# State of each Census installation = the state that contains a point inside it
+# (computed on a flat projection, which is much faster than on the globe)
+mil_state <- mil_raw %>%
+  st_transform("EPSG:5070") %>%
+  st_point_on_surface() %>%
+  st_join(counties_sf %>% st_transform("EPSG:5070"), join = st_within) %>%
+  st_drop_geometry() %>%
+  filter(!is.na(STUSPS)) %>%
+  dplyr::select(AREAID, state = STUSPS)
+
+wiki_words <- distinctive(wiki_bases$name)
+mil_words  <- distinctive(mil_raw$FULLNAME)
+wiki_match <- map_dfr(seq_along(mil_words), function(i) {
+  s <- map_dbl(wiki_words, ~ jaccard(mil_words[[i]], .x))
+  j <- which.max(s)
+  tibble(AREAID = mil_raw$AREAID[i], wiki_name = wiki_bases$name[j],
+         wiki_branch = wiki_bases$branch[j], wiki_state = wiki_bases$state[j], score = s[j])
+})
+
+# Branch from the installation's own name, when the name makes it clear
+branch_from_name <- function(n) {
+  n <- str_to_lower(n)
+  case_when(
+    str_detect(n, "\\bafb\\b|air force|air national guard|air guard|\\bang\\b|air reserve|\\barb\\b|space force|arprt|\\biap\\b|airport") ~ "Air Force",
+    str_detect(n, "coast guard")                                  ~ "Coast Guard",
+    str_detect(n, "marine corps|\\bmcas\\b|\\bmcb\\b|\\bmcrc\\b") ~ "Marine Corps",
+    str_detect(n, "naval|navy|\\bnas\\b|\\bnb\\b|\\bnalf\\b|\\bnws\\b") ~ "Navy",
+    str_detect(n, "\\bft\\b|fort|army|arsenal|\\bng\\b|\\bcp\\b|proving ground|national guard") ~ "Army",
+    TRUE ~ NA_character_)
+}
+
+bases <- mil_raw %>%
+  inner_join(mil_state, by = "AREAID") %>%            # keeps the 50 states only
+  left_join(wiki_match, by = "AREAID") %>%
+  mutate(
+    name_branch = branch_from_name(FULLNAME),
+    wiki_ok     = score >= 0.5 & !is.na(wiki_state) & wiki_state == state,
+    branch      = coalesce(name_branch, if_else(wiki_ok, wiki_branch, NA_character_), "Other / unknown"),
+    branch_src  = case_when(!is.na(name_branch) ~ "Installation name",
+                            wiki_ok             ~ "Wikipedia match",
+                            TRUE                ~ "Unlabeled"),
+    test_range  = str_detect(str_to_lower(FULLNAME),
+                             "range|proving ground|test|missile|gunnery|bombing|warfare center|maneuver|training area"),
+    group = case_when(test_range ~ "Test / training range",
+                      branch == "Air Force" ~ "Air Force base",
+                      TRUE ~ "Other installation"))
+
+bases %>% st_drop_geometry() %>%
+  count(branch, branch_src) %>%
+  pivot_wider(names_from = branch_src, values_from = n, values_fill = 0) %>%
+  kable() %>%
   kable_styling(full_width = FALSE)
 ```
 
 ```{r}
-#| label: fig-sent-cloud
-#| fig-cap: "Mean report sentiment by the sighting day's cloud cover. Reports from overcast days read somewhat more negative (−0.35 vs. −0.16 at the extremes), but the spread *within* each bin is far larger than the gap between bins."
-#| fig-height: 4
+#| label: fig-mil-map
+#| fig-cap: "Military installations in the 50 states, by group. Air Force bases are spread across the country; test and training ranges cluster in the desert West."
+#| fig-height: 5.5
+pts_xy <- bases %>% st_transform("EPSG:5070") %>% st_point_on_surface() %>%
+  st_transform(4326) %>% st_coordinates()
+base_pts <- bases %>%
+  st_drop_geometry() %>%
+  mutate(lon = pts_xy[, 1], lat = pts_xy[, 2]) %>%
+  dplyr::select(lon, lat, group) %>%
+  mutate(group = factor(group, levels = c("Other installation", "Air Force base",
+                                          "Test / training range"))) %>%
+  arrange(group) %>%                          # draw ranges last so they sit on top
+  usmap_transform(input_names = c("lon", "lat"))
 
-sent_wx %>%
-  mutate(cloud_bin = cut(cloud, breaks = seq(0, 100, 10),
-                         include.lowest = TRUE)) %>%
-  group_by(cloud_bin) %>%
-  summarise(m = mean(afinn_per100), se = sd(afinn_per100) / sqrt(n()),
-            .groups = "drop") %>%
-  ggplot(aes(cloud_bin, m)) +
-  geom_hline(yintercept = 0, color = "grey70") +
-  geom_pointrange(aes(ymin = m - 1.96 * se, ymax = m + 1.96 * se),
-                  color = col_main) +
-  labs(title = "Sentiment vs. cloud cover on the day of the sighting",
-       x = "Daily cloud cover (%)", y = "Mean AFINN per 100 words") +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+plot_usmap(fill = "grey97", color = "grey70", linewidth = 0.2) +
+  geom_sf(data = base_pts, aes(color = group), size = 1.4, alpha = 0.85) +
+  scale_color_manual(values = c("Test / training range" = col_second,
+                                "Air Force base" = col_main,
+                                "Other installation" = "grey55"), name = NULL) +
+  labs(title = "Military installations in the 50 states") +
+  theme(legend.position = "top")
 ```
+
+## Placing each report in a county
+
+NUFORC reports give only a city and state. The Census Gazetteer lists the coordinates of every incorporated place and census-designated place, and a second Gazetteer file covers county subdivisions (the towns of New England and the townships of the Midwest). I normalize both sides ("St." becomes "Saint", suffixes like "city" or "CDP" are dropped, anything in parentheses is removed) and join on name and state. A short alias list handles big cities whose official names differ from what witnesses type, such as "Nashville-Davidson" or "Urban Honolulu".
+
+```{r}
+#| label: mil-geocode
+# Normalize a place name so "St. Louis", "Saint Louis", and "ST LOUIS" all match
+norm_place <- function(x) x %>% str_to_lower() %>%
+  str_remove("\\s*\\(.*$") %>%
+  str_replace("^(st|ste)\\.?\\s", "saint ") %>%
+  str_replace("^mt\\.?\\s", "mount ") %>%
+  str_replace("^ft\\.?\\s", "fort ") %>%
+  str_replace_all("[^a-z ]", " ") %>% str_squish()
+place_suffix <- " (city and borough|consolidated government|unified government|metropolitan government|metro government|urban county|charter township|plantation|township|city|town|village|borough|municipality|CDP)( \\(balance\\))?$"
+
+read_gaz <- function(f) {
+  read_tsv(unz(file.path(mil_dir, f), sub("zip$", "txt", f)),
+           col_types = cols(LSAD = "c"), show_col_types = FALSE) %>%
+    rename_with(str_trim) %>%
+    mutate(key = norm_place(str_remove(NAME, place_suffix))) %>%
+    arrange(desc(ALAND)) %>%                   # if a name repeats in a state, keep the largest
+    distinct(USPS, key, .keep_all = TRUE) %>%
+    dplyr::select(USPS, key, lat = INTPTLAT, lon = INTPTLONG)
+}
+gaz_place  <- read_gaz("2020_Gaz_place_national.zip")
+gaz_cousub <- read_gaz("2020_Gaz_cousubs_national.zip")   # New England towns, townships
+
+# Large cities whose official Census name differs from what witnesses type
+city_alias <- tribble(~state, ~key, ~census_key,
+  "NY", "new york city", "new york", "NY", "brooklyn", "new york", "NY", "bronx", "new york",
+  "NY", "manhattan", "new york", "NY", "queens", "new york", "NY", "staten island", "new york",
+  "ID", "boise", "boise city", "TN", "nashville", "nashville davidson",
+  "HI", "honolulu", "urban honolulu", "KY", "lexington", "lexington fayette",
+  "KY", "louisville", "louisville jefferson county", "CA", "ventura", "san buenaventura",
+  "GA", "augusta", "augusta richmond county", "GA", "athens", "athens clarke county",
+  "GA", "macon", "macon bibb county", "MT", "butte", "butte silver bow")
+
+ufo_geo <- ufo %>%
+  dplyr::select(id, city, state) %>%
+  mutate(key = norm_place(city)) %>%
+  left_join(city_alias, by = c("state", "key")) %>%
+  mutate(key = coalesce(census_key, key)) %>%
+  left_join(gaz_place, by = c("state" = "USPS", "key")) %>%
+  left_join(gaz_cousub, by = c("state" = "USPS", "key"), suffix = c("", "_cs")) %>%
+  mutate(lat = coalesce(lat, lat_cs), lon = coalesce(lon, lon_cs)) %>%
+  filter(!is.na(lat))
+
+geo_rate <- nrow(ufo_geo) / nrow(ufo)
+cat(sprintf("Located %s of %s reports (%.1f%%)\n",
+            comma(nrow(ufo_geo)), comma(nrow(ufo)), 100 * geo_rate))
+```
+
+This locates `r percent(geo_rate, accuracy = 0.1)` of reports. Most of the rest name a neighborhood ("Van Nuys", "Sherman Oaks") or are misspelled. They are left out of this section only.
+
+## Building the county table
+
+For each county I collect:
+
+- **Reports**, 1990–2021, from the located reports.
+- **Population** (2020 Census) and **population density** (residents per square mile of land).
+- **Distance** from the county's *center of population* to the edge of the nearest installation. The center of population is where the county's residents (and so its witnesses) are, on average; for large western counties it can be far from the geographic center.
+
+Each county then falls into a distance band: it **contains** an installation (at least 1 km² of it, or half of a smaller one, lies inside the county), or its population center is **under 25 miles**, **25–50 miles**, **50–100 miles**, or **100+ miles** from the nearest one. I compute bands three times: for all installations, for Air Force bases only, and for test and training ranges only. Distances and areas are computed on flat equal-area map projections (one each for the lower 48, Alaska, and Hawaii), which is far faster than computing on the globe and accurate at this scale.
+
+```{r}
+#| label: tbl-mil-bands
+#| tbl-cap: "Number of counties in each distance band, for each group of installations."
+# Flat (equal-area) map projections so distances and areas are in meters:
+# one for the lower 48, one for Alaska, one for Hawaii
+proj <- list(CONUS = "EPSG:5070", AK = "EPSG:3338",
+             HI = "+proj=aea +lat_1=8 +lat_2=18 +lat_0=13 +lon_0=-157 +datum=NAD83 +units=m")
+region_of <- function(st) case_when(st == "AK" ~ "AK", st == "HI" ~ "HI", TRUE ~ "CONUS")
+
+cenpop <- read_csv(file.path(mil_dir, "CenPop2020_Mean_CO.txt"), show_col_types = FALSE) %>%
+  mutate(GEOID = paste0(STATEFP, COUNTYFP)) %>%
+  dplyr::select(GEOID, pop = POPULATION, clat = LATITUDE, clon = LONGITUDE)
+county_area <- read_tsv(unz(file.path(mil_dir, "2020_Gaz_counties_national.zip"),
+                            "2020_Gaz_counties_national.txt"), show_col_types = FALSE) %>%
+  rename_with(str_trim) %>% dplyr::select(GEOID, land_sqmi = ALAND_SQMI)
+
+geo_parts <- map(names(proj), function(r) {
+  crs   <- proj[[r]]
+  cty_r <- counties_sf %>% filter(region_of(STUSPS) == r) %>% st_transform(crs)
+  bas_r <- bases %>% filter(region_of(state) == r) %>% st_transform(crs)
+
+  # each report -> the county it falls in (nearest county for points on the coastline)
+  rep_r <- ufo_geo %>% filter(region_of(state) == r) %>%
+    st_as_sf(coords = c("lon", "lat"), crs = 4269) %>% st_transform(crs)
+  rep_county <- tibble(GEOID = cty_r$GEOID[st_nearest_feature(rep_r, cty_r)])
+
+  # how much of each installation lies inside each county
+  overlap <- st_intersection(cty_r %>% dplyr::select(GEOID), bas_r %>% dplyr::select(AREAID)) %>%
+    mutate(overlap_km2 = as.numeric(st_area(.)) / 1e6) %>% st_drop_geometry()
+
+  # distance (miles) from each county's population center to each installation's edge
+  cen_r <- cenpop %>% filter(GEOID %in% cty_r$GEOID) %>%
+    st_as_sf(coords = c("clon", "clat"), crs = 4269) %>% st_transform(crs)
+  dist_mi <- st_distance(cen_r, bas_r) %>% units::drop_units() / 1609.344
+  dist_long <- tibble(GEOID = rep(cen_r$GEOID, times = nrow(bas_r)),
+                      AREAID = rep(bas_r$AREAID, each = nrow(cen_r)),
+                      dist_mi = as.vector(dist_mi))
+
+  list(rep_county = rep_county, overlap = overlap, dist = dist_long,
+       area = bas_r %>% mutate(base_km2 = as.numeric(st_area(.)) / 1e6) %>%
+         st_drop_geometry() %>% dplyr::select(AREAID, base_km2))
+})
+
+county_reports <- map_dfr(geo_parts, "rep_county") %>% count(GEOID, name = "reports")
+base_overlap   <- map_dfr(geo_parts, "overlap") %>%
+  left_join(map_dfr(geo_parts, "area"), by = "AREAID")
+base_dist      <- map_dfr(geo_parts, "dist")
+
+# Distance band of each county to the nearest installation in a given group.
+# "Contains" = at least 1 km² of the installation (or half of a small one) is in the county.
+band_levels <- c("100+ mi", "50–100 mi", "25–50 mi", "< 25 mi", "Contains a base")
+county_band <- function(ids) {
+  contains <- base_overlap %>%
+    filter(AREAID %in% ids, overlap_km2 >= pmin(1, 0.5 * base_km2)) %>% pull(GEOID) %>% unique()
+  base_dist %>%
+    filter(AREAID %in% ids) %>%
+    group_by(GEOID) %>% summarise(d = min(dist_mi), .groups = "drop") %>%
+    mutate(band = case_when(GEOID %in% contains ~ "Contains a base",
+                            d < 25 ~ "< 25 mi", d < 50 ~ "25–50 mi",
+                            d < 100 ~ "50–100 mi", TRUE ~ "100+ mi") %>%
+             factor(levels = band_levels)) %>%
+    dplyr::select(GEOID, band)
+}
+
+base_groups <- list(
+  "All installations"     = bases$AREAID,
+  "Air Force bases"       = bases$AREAID[bases$branch == "Air Force"],
+  "Test / training ranges" = bases$AREAID[bases$test_range]
+)
+
+county_df <- counties_sf %>% st_drop_geometry() %>%
+  inner_join(cenpop %>% dplyr::select(GEOID, pop), by = "GEOID") %>%
+  inner_join(county_area, by = "GEOID") %>%
+  left_join(county_reports, by = "GEOID") %>%
+  mutate(reports = replace_na(reports, 0L),
+         density = pop / land_sqmi) %>%
+  left_join(county_band(base_groups[["All installations"]]) %>% rename(band_all = band), by = "GEOID") %>%
+  left_join(county_band(base_groups[["Air Force bases"]]) %>% rename(band_af = band), by = "GEOID") %>%
+  left_join(county_band(base_groups[["Test / training ranges"]]) %>% rename(band_rng = band), by = "GEOID")
+
+county_df %>%
+  pivot_longer(starts_with("band_"), names_to = "group", values_to = "band") %>%
+  mutate(group = recode(group, band_all = "All installations", band_af = "Air Force bases",
+                        band_rng = "Test / training ranges")) %>%
+  count(group, band) %>%
+  pivot_wider(names_from = group, values_from = n) %>%
+  dplyr::select(`Distance to nearest` = band, `All installations`, `Air Force bases`,
+                `Test / training ranges`) %>%
+  kable() %>%
+  kable_styling(full_width = FALSE)
+```
+
+## A first look
+
+```{r}
+#| label: fig-mil-raw
+#| fig-cap: "Raw reports per 100,000 residents by distance to the nearest installation of any kind. The highest raw rate is in counties 100+ miles from any base, but those are also the emptiest counties (median 3 residents per square mile)."
+county_df %>%
+  group_by(band_all) %>%
+  summarise(rate = sum(reports) / sum(pop) * 1e5,
+            density = median(density), .groups = "drop") %>%
+  ggplot(aes(band_all, rate)) +
+  geom_col(fill = col_main, width = 0.65) +
+  geom_text(aes(label = sprintf("median density\n%s per sq mi", comma(round(density)))),
+            vjust = -0.3, size = 3, color = "grey35", lineheight = 0.9) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.25))) +
+  labs(title = "Raw reports per 100,000 residents, by distance to nearest installation",
+       x = NULL, y = "Reports per 100k (1990–2021)")
+```
+
+Taken at face value, @fig-mil-raw says reporting *falls* near military installations. But the bands differ sharply in how rural they are, and rural counties report more per person regardless (see @fig-map-percap). The raw comparison mixes any base effect with that rural effect, so the model below holds density constant.
+
+## Modeling county reporting rates
+
+$$
+\log E[\text{reports}_c] = \log(\text{pop}_c) + \alpha_{\text{state}(c)} + \beta \log(\text{density}_c) + \sum_k \delta_k \, \mathbb{1}[\text{band}_c = k]
+$$
+
+This is the same kind of negative binomial model as in the daily analysis, one row per county:
+
+- **Population offset** ($\log \text{pop}_c$): models reports per resident.
+- **State fixed effects** ($\alpha$): compare each county only with others in the same state, so statewide differences (Washington vs. Louisiana) drop out.
+- **Log density** ($\beta$): compares counties that are equally rural or urban.
+- **Distance bands** ($\delta_k$): the effect of interest. The reference is 100+ miles, so $e^{\delta_k}$ is the reporting rate of band $k$ relative to otherwise similar counties far from any installation of that group.
+
+I fit the model three times, once for each group of installations.
+
+```{r}
+#| label: tbl-mil-irr
+#| tbl-cap: "Incidence rate ratios vs. counties 100+ miles from the nearest installation of that group. Each model controls for log population density and state, with a population offset."
+fit_band <- function(band_col) {
+  f <- as.formula(paste("reports ~", band_col, "+ log(density) + STUSPS + offset(log(pop))"))
+  glm.nb(f, data = county_df, control = glm.control(maxit = 100))
+}
+mil_fits <- map(c("All installations" = "band_all", "Air Force bases" = "band_af",
+                  "Test / training ranges" = "band_rng"), fit_band)
+
+mil_irr <- imap_dfr(mil_fits, function(m, nm) {
+  tidy(m) %>%
+    filter(str_starts(term, "band_")) %>%
+    mutate(group = factor(nm, levels = c("All installations", "Air Force bases",
+                                         "Test / training ranges")),
+           band = factor(str_remove(term, "^band_[a-z]+"), levels = band_levels),
+           irr = exp(estimate),
+           lo  = exp(estimate - 1.96 * std.error),
+           hi  = exp(estimate + 1.96 * std.error))
+})
+mil_irr %>%
+  transmute(Group = group, `Distance band` = band,
+            IRR = round(irr, 2), `95% CI` = sprintf("%.2f – %.2f", lo, hi),
+            `p-value` = format.pval(p.value, digits = 2)) %>%
+  kable() %>%
+  kable_styling(full_width = FALSE)
+```
+
+```{r}
+#| label: fig-mil-irr
+#| fig-cap: "Reporting rate relative to similar counties 100+ miles away (95% CI), after controlling for density and state. Only test and training ranges show a clear effect, and only for counties that contain one or are within 25 miles."
+#| fig-height: 6
+ggplot(mil_irr, aes(irr, band)) +
+  geom_vline(xintercept = 1, color = "grey60") +
+  geom_pointrange(aes(xmin = lo, xmax = hi), color = col_main) +
+  facet_wrap(~ group, ncol = 1) +
+  scale_x_continuous(labels = function(x) paste0(x, "×")) +
+  labs(title = "Reporting rate vs. counties 100+ miles away",
+       x = "Incidence rate ratio (95% CI)", y = NULL)
+```
+
+```{r}
+#| label: mil-key
+#| include: false
+mil_get <- function(g, b) mil_irr %>% filter(group == g, band == b)
+mk_all_in  <- mil_get("All installations", "Contains a base")
+mk_af_in   <- mil_get("Air Force bases", "Contains a base")
+mk_rng_in  <- mil_get("Test / training ranges", "Contains a base")
+mk_rng_25  <- mil_get("Test / training ranges", "< 25 mi")
+n_rng      <- sum(bases$test_range)
+n_rng_cty  <- sum(county_df$band_rng == "Contains a base")
+pct <- function(x) percent(x - 1, accuracy = 1)
+ci  <- function(r) sprintf("%.2f–%.2f", r$lo, r$hi)
+```
+
+Once density and state are held fixed, the raw "fewer reports near bases" pattern disappears:
+
+- **All installations.** Counties containing an installation report about `r pct(mk_all_in$irr)` more than similar counties 100+ miles away (95% CI `r ci(mk_all_in)`), and the nearer bands are indistinguishable from 1. There is no detectable effect of military presence in general.
+- **Air Force bases.** No effect at any distance (counties containing a base: IRR `r round(mk_af_in$irr, 2)`, CI `r ci(mk_af_in)`).
+- **Test and training ranges.** Counties containing one of the `r n_rng` ranges report about **`r pct(mk_rng_in$irr)` more** (CI `r ci(mk_rng_in)`), and counties within 25 miles about **`r pct(mk_rng_25$irr)` more** (CI `r ci(mk_rng_25)`). Beyond 25 miles the effect is gone, so it is local.
+
+The range result fits the idea that some reports are military activity seen up close (flares, drones, aircraft maneuvering at night). It is still a correlation. Ranges sit in open desert and mountain landscapes with dark, clear skies, and although density and state are controlled, landscape is not. Only `r n_rng_cty` counties contain a range, so the estimate rests on a small group. Of the twelve band estimates, the two significant ones are both in the same group and follow a sensible pattern (stronger closer in), which makes chance a less likely explanation.
 
 # Conclusions
 
@@ -1205,8 +1608,6 @@ k_zero   <- mean(ufo_sent$afinn_sum == 0) * 100
 k_neg    <- mean(ufo_sent$afinn_sum < 0) * 100
 k_pos    <- mean(ufo_sent$afinn_sum > 0) * 100
 k_tr97   <- coef(trend_1997)["year"] * 10
-k_r2     <- glance(sent_fit)$r.squared
-k_scloud <- coef(sent_fit)["cloud10"]
 ```
 
 **1. Language and sentiment.** Witness accounts are mostly descriptive. Light, color, direction, and motion dominate the vocabulary, and about `r round(k_zero)`% of reports score exactly zero once the lexicons are adjusted so that "object" and "bright" stop counting as feelings. Of the rest, net-negative reports (`r round(k_neg)`%) outnumber net-positive ones (`r round(k_pos)`%). The negativity comes mostly from words of puzzlement (*strange*, *odd*, *unusual*, *weird*) rather than fear, and NRC's most frequent categories are trust and anticipation, not fear.
@@ -1219,9 +1620,9 @@ The tone has been strikingly stable: since 1997 the trend is about `r sprintf("%
 
 **Date** effects are sharp but narrow. July 4th is associated with about **`r round(k_july4, 1)`×** the expected reports and New Year's Eve/Day with about **`r round(k_nye, 1)`×**. Both are nights full of fireworks and sky lanterns. Saturdays carry about **`r round(k_sat)`%** more reports than Mondays. Once temperature is accounted for, the leftover seasonal peak is October–November, when it gets dark while people are still awake and outside.
 
-**3. Weather and sentiment.** Reports filed on overcast days read slightly more negative. The effect survives controls for shape, time of day, year, and state (`r round(k_scloud, 3)` AFINN points per 10 points of cloud cover). But the whole model explains only `r round(k_r2 * 100, 1)`% of the variation in report sentiment. Weather strongly affects *whether* a sighting is reported and barely affects *how* it is described.
+**3. Military installations.** Raw per-capita rates are actually *lower* near military installations, because the counties far from any base are the most rural, and rural counties report more. Once density and state are held fixed, proximity to installations in general, and to Air Force bases specifically, makes no detectable difference. The exception is test and training ranges: counties that contain one report about **`r pct(mk_rng_in$irr)`** more than similar counties 100+ miles away, and counties within 25 miles about **`r pct(mk_rng_25$irr)`** more. That fits the idea that some sightings are military testing and training seen up close, though ranges also sit in dark, open landscapes the model cannot fully separate out. The weather-and-sentiment analysis that was originally this project's third question is in @sec-appendix-weather-sentiment.
 
-**Back to the 606 question.** The 606 project showed that report counts follow access to reporting rather than celestial events. This project agrees and goes further: reports follow *opportunity* (clear skies, warm evenings, weekends, holidays) and *what people put in the sky* (lanterns, fireworks, drones, satellites). The year fixed effects reproduce the internet-era surge but keep it from distorting every other estimate.
+**Back to the 606 question.** The 606 project showed that report counts follow access to reporting rather than celestial events. This project agrees and goes further: reports follow *opportunity* (clear skies, warm evenings, weekends, holidays) and *what people put in the sky* (lanterns, fireworks, drones, satellites, and, near test ranges, military hardware). The year fixed effects reproduce the internet-era surge but keep it from distorting every other estimate.
 
 ## Limitations
 
@@ -1229,6 +1630,7 @@ The tone has been strikingly stable: since 1997 the trend is about `r sprintf("%
 - **Daily, not hourly, weather.** Most sightings happen at night, while daily cloud amount averages over 24 hours.
 - **Lexicon sentiment is crude.** Bag-of-words scoring misses negation ("not scary") and sarcasm. My domain exclusion list is a judgment call; a sentence-level model (e.g. `sentimentr`) or a transformer classifier would be a natural next step.
 - **Self-selected reports.** NUFORC data reflects who knows about NUFORC and chooses to file, not the true rate of unexplained aerial phenomena. Population offsets and year effects help but cannot fully correct this.
+- **Military analysis.** The installation file is from 2023, so bases closed in the 1990s and 2000s (base realignment and closure) are missing even though they were active for part of the study period. About 11% of reports could not be placed in a county. Reports are located at the center of the named town, not where the witness stood. Population is the 2020 count for every year. Test ranges are identified by name, and branch labels from Wikipedia rely on fuzzy name matching.
 - **Data stops mid-2022.** The Kaggle snapshot ends June 2022, so the post-2021 era of drones and Starlink is cut short.
 
 # References
@@ -1242,6 +1644,14 @@ NASA Langley Research Center. (2024). *POWER Project Daily API* (v2.x) [Data set
 Open-Meteo. (2024). *Geocoding API*. https://open-meteo.com/en/docs/geocoding-api
 
 U.S. Census Bureau. (2021). *Historical population change data (1910–2020)*. https://www.census.gov/data/tables/time-series/dec/popchange-data-text.html
+
+U.S. Census Bureau. (2023). *TIGER/Line shapefiles: Military installations* [Data set]. https://www2.census.gov/geo/tiger/TIGER2023/MIL/
+
+U.S. Census Bureau. (2020). *Gazetteer files* and *Cartographic boundary files: Counties* [Data sets]. https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.html
+
+U.S. Census Bureau. (2021). *Centers of population, 2020: Counties* [Data set]. https://www.census.gov/geographies/reference-files/time-series/geo/centers-population.html
+
+Wikipedia contributors. (2026). *List of United States military bases*. Wikipedia. Retrieved December 2026, from https://en.wikipedia.org/wiki/List_of_United_States_military_bases
 
 Silge, J., & Robinson, D. (2017). *Text mining with R: A tidy approach*. O'Reilly. https://www.tidytextmining.com/
 
@@ -1301,3 +1711,56 @@ ggplot(orange_year, aes(year, n, color = group)) +
 ```
 
 Between 2009–10 and 2012–14, annual reports rose by about `r comma(round(lt_all$increase))`. Reports that say "lantern" outright added only `r comma(round(lt_lantern$increase))` a year (`r percent(lt_lantern$share_of_increase, accuracy = 1)` of the rise). Orange-light reports added about `r comma(round(lt_orange$increase))` a year, roughly `r percent(lt_orange$share_of_increase, accuracy = 1)` of the rise, and fell back afterward along with lantern mentions. That fits the explanation that lanterns account for a real share of the peak. Fireball-shaped reports and July 4th and New Year's reports (the main lantern-release nights) rose over the same years. The proxy is crude, though. Some orange lights are flares, aircraft, or the Moon, and some lantern sightings aren't described as orange. Other reports also grew by about `r comma(round(lt_other$increase))` a year, so lanterns explain part of the peak, not all of it.
+
+# Appendix: Does the weather change *how* people describe a sighting? {#sec-appendix-weather-sentiment}
+
+This analysis was originally the report's third research question. Given that a report was filed, is its tone related to that day's weather? I regress report-level AFINN sentiment on the same weather variables, plus shape, time of day, year, and state, so weather is not standing in for those.
+
+```{r}
+#| label: sent-weather
+
+sent_wx <- ufo_sent %>%
+  left_join(weather, by = c("state", "date")) %>%
+  mutate(cloud10 = cloud / 10, rainy = precip >= 1, tmax5 = tmax / 5,
+         year_f = factor(year)) %>%
+  drop_na(cloud, precip, tmax, wind, time_of_day)
+
+sent_fit <- lm(afinn_per100 ~ cloud10 + rainy + tmax5 + wind +
+                 shape + time_of_day + year_f + state,
+               data = sent_wx)
+
+tidy(sent_fit, conf.int = TRUE) %>%
+  filter(term %in% c("cloud10", "rainyTRUE", "tmax5", "wind")) %>%
+  transmute(Effect = label_terms[term],
+            Estimate = round(estimate, 3),
+            `95% CI` = sprintf("%.3f – %.3f", conf.low, conf.high),
+            `p-value` = format.pval(p.value, digits = 2)) %>%
+  kable() %>% kable_styling(full_width = FALSE)
+
+glance(sent_fit) %>%
+  dplyr::select(r.squared, adj.r.squared, nobs) %>%
+  kable(digits = 4, format.args = list(big.mark = ",")) %>%
+  kable_styling(full_width = FALSE)
+```
+
+```{r}
+#| label: fig-sent-cloud
+#| fig-cap: "Mean report sentiment by the sighting day's cloud cover. Reports from overcast days read somewhat more negative (−0.35 vs. −0.16 at the extremes), but the spread *within* each bin is far larger than the gap between bins."
+#| fig-height: 4
+
+sent_wx %>%
+  mutate(cloud_bin = cut(cloud, breaks = seq(0, 100, 10),
+                         include.lowest = TRUE)) %>%
+  group_by(cloud_bin) %>%
+  summarise(m = mean(afinn_per100), se = sd(afinn_per100) / sqrt(n()),
+            .groups = "drop") %>%
+  ggplot(aes(cloud_bin, m)) +
+  geom_hline(yintercept = 0, color = "grey70") +
+  geom_pointrange(aes(ymin = m - 1.96 * se, ymax = m + 1.96 * se),
+                  color = col_main) +
+  labs(title = "Sentiment vs. cloud cover on the day of the sighting",
+       x = "Daily cloud cover (%)", y = "Mean AFINN per 100 words") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+Reports filed on overcast days read slightly more negative, and the effect survives controls for shape, time of day, year, and state (`r round(coef(sent_fit)["cloud10"], 3)` AFINN points per 10 points of cloud cover). But the whole model explains only `r round(glance(sent_fit)$r.squared * 100, 1)`% of the variation in report sentiment. Weather strongly affects *whether* a sighting is reported and barely affects *how* it is described.
