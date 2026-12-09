@@ -1,5 +1,5 @@
 ---
-title: "What Witnesses Say, and When They Say It"
+title: "The What, Where, and When of UFO reporting"
 subtitle: "Sentiment, location, date, weather, and military installations in U.S. UFO reports, 1990–2021"
 author: "Jocelyn Slater"
 date: today
@@ -49,9 +49,9 @@ yr_min <- 1990
 yr_max <- 2021
 
 # One consistent look for every chart
-col_main   <- "#2a78d6"   # blue  - primary series
-col_second <- "#eb6834"   # orange - comparison series
-col_mid    <- "#d9d8d4"   # neutral midpoint for diverging scales
+col_main   <- "#62999B"   # aqua  - primary series
+col_second <- "#E59876"   # peach - comparison series
+col_mid    <- "#F2F2F2"   # neutral 
 
 theme_set(
   theme_minimal(base_size = 12) +
@@ -68,9 +68,9 @@ theme_set(
 
 In my DATA 606 project I asked whether meteorite falls explain UFO sighting counts. They did not, and the project left two loose ends: the long written accounts that come with every report went unread, and the 1990s explosion in report volume made it hard to say anything about trends across the whole twentieth century. This project picks up both threads for 1990–2021, the period after the internet made reporting easy and when daily weather records are complete.
 
-I combined three sources: 112,000 deduplicated U.S. reports from the National UFO Reporting Center (NUFORC), daily weather for each state pulled from the NASA POWER API (at a location chosen by geocoding each state's most-reporting city through the Open-Meteo geocoding API), and Census state populations. For the county-level question I added Census military installation boundaries, branch labels scraped from Wikipedia, and Census county files. I scored every written account with three sentiment lexicons, after finding that off-the-shelf lexicons misread UFO vocabulary ("object" is "negative" and "bright" is "positive" in Bing). Then I modeled 584,000 state-days of report counts with negative binomial regression, and 3,142 counties' reporting rates against their distance to the nearest military installation.
+I combined eight sources: 112,000 deduplicated U.S. reports from the National UFO Reporting Center (NUFORC), hosted through Kaggle, daily weather for each state pulled from the NASA POWER API (at a location chosen by geocoding each state's most-reporting city through the Open-Meteo geocoding API), and Census state populations, Census military installation boundaries, branch labels scraped from Wikipedia, and Census county files. I scored every written account with three sentiment lexicons, after finding that off-the-shelf lexicons misread UFO vocabulary ("object" is "negative" and "bright" is "positive" in Bing). Then I modeled 584,000 state-days of report counts with negative binomial regression, and 3,142 counties' reporting rates against their distance to the nearest military installation.
 
-About half of all accounts are purely descriptive. Among the rest, negative outnumbers positive, driven by words like *strange*, *odd*, and *weird* more than by fear. That tone has been stable since 1997. The vocabulary has not: each era's distinctive words are the technology of its time, from Iridium flares and lanterns to drones and Starlink. For report counts, the reporting-accessibility trend and location matter most. Weather comes next: each 10-point rise in cloud cover lowers expected reports by about 7%, and rain by about 15%. Calendar effects are sharp but narrow. July 4th brings about five times the expected reports, New Year's about 2.6 times, and Saturdays about 40% more than Mondays. Proximity to military installations in general, and to Air Force bases in particular, makes no detectable difference once population density is accounted for. Counties containing or within 25 miles of a test or training range, however, report about 20–30% more. The overall picture is that UFO reports track when people are outside with a clear view of the sky, and the words they use track what people are putting in the sky.
+About half of all accounts are purely descriptive. Among the rest, negative outnumbers positive, driven by words like *strange*, *odd*, and *weird* more than by fear. That tone has been stable since 1997. The vocabulary has not: each era's distinctive words are the technology of its time, from Iridium flares and lanterns to drones and Starlink. For report counts, the reporting-accessibility trend and location matter most. Weather comes next: each 10-point rise in cloud cover lowers expected reports by about 7%, and rain by about 15%. Calendar effects are sharp but narrow. The overall picture is that UFO reports track when people are outside with a clear view of the sky. July 4th brings about five times the expected reports, New Year's about 2.6 times, and Saturdays about 40% more than Mondays. Proximity to military installations in general, and to Air Force bases in particular, makes no detectable difference once population density is accounted for. Counties containing or within 25 miles of a test or training range, however, report about 20–30% more. 
 
 # Introduction
 
@@ -318,12 +318,12 @@ state_rates <- ufo %>%
 
 plot_usmap(data = state_rates, values = "per_100k", color = "white",
            linewidth = 0.3) +
-  scale_fill_gradient(low = "#e8f1fb", high = "#0d3d78",
+  scale_fill_gradient(low = col_mid, high = col_main,
                       name = "Reports per\n100k residents") +
   labs(title = "Reports per capita by state") +
   theme(legend.position = "right")
 ```
-Washington, Montana, Oregon, Vermont, and Alaska report at roughly four times the rate of the lowest states, Louisiana, Texas, Mississippi, Alabama, and New York
+Washington, Montana, Oregon, Vermont, and Alaska report at roughly four times the rate of the lowest states, Louisiana, Texas, Mississippi, Alabama, and New York.
 ```{r}
 #| label: tbl-top-states
 #| tbl-cap: "Highest and lowest per-capita reporting states."
@@ -432,7 +432,7 @@ word_era %>%
   scale_x_continuous(labels = NULL) +
   labs(title = "Distinctive words by era", x = "TF-IDF", y = NULL)
 ```
-The 1990s show NUFORC hotline shorthand ('obj', 'repts') before the online form was fully proliferated. The decade also features the Comet Hale-Bopp. The 2000s bring digital cameras, Iridium satellite flares, and the space shuttle. The 2010s bring drones, sky lanterns, iPhones, and YouTube. Most recently, 2020–21 adds Starlink, SpaceX, and automated 'MADAR node' sensor reports. The MADAR network is a group of sensors that monitor and record any electromagnetic anomalies associated with UFO sightings. 
+The 1990s show NUFORC hotline shorthand ('obj', 'repts') before the online form was widely used. The decade also features the Comet Hale-Bopp. The 2000s bring digital cameras, Iridium satellite flares, and the space shuttle. The 2010s bring drones, sky lanterns, iPhones, and YouTube. Most recently, 2020–21 adds Starlink, SpaceX, and automated 'MADAR node' sensor reports. The MADAR network is a group of sensors that monitor and record any electromagnetic anomalies associated with UFO sightings. 
 
 Each era's distinctive words are mostly the technology of the time, both the things people mistake for UFOs (Iridium flares, lanterns, drones, Starlink) and the tools they record them with (digital cameras, iPhones, YouTube). Lantern mentions peak in 2013, drone mentions climb from 2013 on, and Starlink and 'string of lights' jump in 2020–21. Triangle mentions steadily decline, while mentions of video or phones roughly quadruple. Misspellings like "disapeared" also surface, because TF-IDF rewards any word unique to one era. I track the share of reports per year that mention a handful of these terms (regex on the cleaned text).
 
@@ -473,7 +473,7 @@ ggplot(term_year, aes(year, share)) +
 
 ## Adapting the lexicons to UFO language
 
-The general-purpose sentiment lexicons were built for product reviews and social media - they struggle in this domain. We can see the problem demonstrated below. Running Bing as-is shows the the single biggest "negative" word is object, and the biggest "positive" word is bright. Many of these words are just physical descriptions of a light in the sky, not feelings. For words that, in a UFO account, describe what was *seen* (brightness, speed, sound, sky conditions, motion) rather than how the witness *felt*, I cast them as neutral stop-words. Emotional words such as *strange*, *weird*, *scared*, *amazing*, and *beautiful* stay in. The same exclusion list is applied to all three lexicons. 
+The general-purpose sentiment lexicons were built for product reviews and social media - they struggle in this domain. We can see the problem demonstrated below. Running Bing as-is shows the single biggest "negative" word is object, and the biggest "positive" word is bright. Many of these words are just physical descriptions of a light in the sky, not feelings. For words that, in a UFO account, describe what was *seen* (brightness, speed, sound, sky conditions, motion) rather than how the witness *felt*, I cast them as neutral stop-words. Emotional words such as *strange*, *weird*, *scared*, *amazing*, and *beautiful* stay in. The same exclusion list is applied to all three lexicons. 
 
 ```{r}
 #| label: fig-lexicon-problem
@@ -631,7 +631,7 @@ ufo_sent %>%
   labs(title = "Report sentiment", x = "AFINN score per 100 words",
        y = "Reports")
 ```
-About half of all reports score exactly zero (purely descriptive), and net-negative reports outnumber net-positive ones roughly 3 to 2."
+About half of all reports score exactly zero (purely descriptive), and net-negative reports outnumber net-positive ones roughly 5 to 3 (about 33% vs. 20%).
 
 ## Sentiment over time
 
@@ -678,13 +678,13 @@ trend_1997 <- lm(afinn_per100 ~ year, data = filter(ufo_sent, year >= 1997))
 bind_rows(
   tidy(trend_all,  conf.int = TRUE) %>% mutate(period = "1990–2021"),
   tidy(trend_1997, conf.int = TRUE) %>% mutate(period = "1997–2021")
-) #%>%
-  #filter(term == "year") %>%
-  #transmute(period,
-  #          `change per decade` = round(estimate * 10, 3),
-  #          `95% CI (per decade)` = sprintf("%.3f – %.3f", conf.low * 10, conf.high * 10),
-  #          `p-value` = format.pval(p.value, digits = 2)) %>%
-  #kable() %>% kable_styling(full_width = FALSE)
+) %>%
+  filter(term == "year") %>%
+  transmute(period,
+            `change per decade` = round(estimate * 10, 3),
+            `95% CI (per decade)` = sprintf("%.3f – %.3f", conf.low * 10, conf.high * 10),
+            `p-value` = format.pval(p.value, digits = 2)) %>%
+  kable() %>% kable_styling(full_width = FALSE)
 ```
 
 ```{r}
@@ -840,7 +840,7 @@ locations %>%
 
 ## Pulling daily weather from NASA POWER
 
-I requested one 32-year daily series per state back to 1981 from the NASA POWER Daily API:
+I requested one 32-year daily series per state, covering 1990–2021, from the NASA POWER Daily API:
 
 | Variable | Meaning | Units |
 |---|---|---|
@@ -898,7 +898,7 @@ weather %>%
 
 ## Building the state-day panel
 
-To study what makes a report more likely, I need to account for the days with zero reports too. I build new data frame of a complete grid of 50 states × 11,688 days, attach the report count (0 on most days), the weather, population, and calendar features.
+To study what makes a report more likely, I need to account for the days with zero reports too. I build a new data frame of a complete grid of 50 states × 11,688 days, attach the report count (0 on most days), the weather, population, and calendar features.
 
 ```{r}
 #| label: panel
@@ -941,7 +941,7 @@ tibble(`state-days` = nrow(panel),
   kable_styling(full_width = FALSE)
 ```
 
-The variance is well above the mean, which is more than a standard statistical model would expect. A plain Poisson model would understate the standard errors, so I use negative binomial regression (Pascal distribution) for the weather analysis.
+The variance is well above the mean, which is more than a standard statistical model would expect. A plain Poisson model would understate the standard errors, so I use negative binomial regression for the weather analysis.
 
 ## A first look: cloud cover and rain
 
@@ -987,7 +987,7 @@ $$
 - **Month, weekday, holiday**: date effects.
 - **Weather**: cloud (per 10 points), rain (≥1 mm), max temperature (per 5 °C), wind speed (m/s). Because month is already in the model, the temperature effect means *warmer than usual for that month*.
 
-Exponentiated coefficients are **incidence rate ratios (IRR)**. For example, an IRR of 0.96 means 4% fewer expected reports.
+Exponentiated coefficients are incidence rate ratios (IRR). For example, an IRR of 0.96 means 4% fewer expected reports.
 
 ```{r}
 #| label: nb-model
@@ -1043,10 +1043,10 @@ irr %>%
             `p-value` = format.pval(p.value, digits = 2, eps = 1e-16)) %>%
   kable() %>% kable_styling(full_width = FALSE)
 ```
-
+Saturday is the strongest weekday effect (about 40% above Monday). Once temperature is in the model, the remaining seasonal peak shifts from July to October–November, when evenings get dark early, and May is the low point.
 ```{r}
 #| label: fig-irr-date
-#| fig-cap: "Date effects (IRR vs. January and Monday, 95% CI). Saturday is the strongest weekday effect (about 40% above Monday). Once temperature is in the model, the remaining seasonal peak shifts from July to October–November, when evenings get dark early, and May is the low point."
+#| fig-cap: "Date effects (IRR vs. January and Monday, 95% CI). "
 #| fig-height: 4.5
 
 date_irr <- irr %>%
@@ -1067,10 +1067,10 @@ ggplot(date_irr, aes(level, estimate)) +
   labs(title = "Date effects on daily report rate",
        x = NULL, y = "Incidence rate ratio (log scale)")
 ```
-
+The raw per-capita pattern survives: Alaska, the Pacific Northwest, the Mountain West, and northern New England report well above the median, and the Gulf South well below it.
 ```{r}
 #| label: fig-irr-state
-#| fig-cap: "State effects relative to the median state, after controlling for population, date, year, and weather. The raw per-capita pattern survives: Alaska, the Pacific Northwest, the Mountain West, and northern New England report well above the median, and the Gulf South well below it."
+#| fig-cap: "State effects relative to the median state, after controlling for population, date, year, and weather. "
 #| fig-height: 4.5
 
 state_irr <- irr %>%
@@ -1093,10 +1093,10 @@ plot_usmap(data = state_irr, values = "log2_rel", color = "white",
   labs(title = "Location effect on report rate, net of date and weather") +
   theme(legend.position = "right")
 ```
-
+Per-capita reporting rose roughly 20-fold between 1990 and the 2014 peak. This reporting-accessibility trend confounded my 606 analysis; here it is isolated so it does not contaminate the weather and date estimates.
 ```{r}
 #| label: fig-year-fe
-#| fig-cap: "Year fixed effects (IRR vs. 1990). Per-capita reporting rose roughly 20-fold between 1990 and the 2014 peak. This reporting-accessibility trend confounded my 606 analysis; here it is isolated so it does not contaminate the weather and date estimates."
+#| fig-cap: "Year fixed effects (IRR vs. 1990)."
 #| fig-height: 4
 
 irr %>%
@@ -1110,40 +1110,6 @@ irr %>%
   labs(title = "Year effects", x = NULL, y = "IRR vs. 1990 (log scale)")
 ```
 
-## How much does each factor matter?
-
-With 584,000 observations nearly everything is statistically significant, so p-values do not say much about importance. To compare *practical* importance I drop each group of predictors and see how much worse the model fits (the increase in AIC).
-
-```{r}
-#| label: tbl-importance
-#| tbl-cap: "Drop-one importance: increase in AIC when each block of predictors is removed (larger = more important). The dispersion parameter θ is held at the full model's value for every comparison."
-
-fit_fixed <- function(f) {
-  glm(f, data = panel, family = negative.binomial(theta_hat))
-}
-
-blocks <- list(
-  "Weather (cloud, rain, temp, wind)" = ~ . - cloud10 - rainy - tmax5 - wind,
-  "Cloud cover only"   = ~ . - cloud10,
-  "Month (season)"     = ~ . - month,
-  "Day of week"        = ~ . - wday,
-  "Holidays"           = ~ . - holiday,
-  "State (location)"   = ~ . - state,
-  "Year (reporting trend)" = ~ . - year_f
-)
-
-aic_full <- AIC(fit_fixed(full_f))
-
-map_dfr(names(blocks), function(b) {
-  tibble(`Predictor block` = b,
-         `ΔAIC when removed` = AIC(fit_fixed(update(full_f, blocks[[b]]))) - aic_full)
-}) %>%
-  arrange(desc(`ΔAIC when removed`)) %>%
-  mutate(`ΔAIC when removed` = comma(`ΔAIC when removed`, accuracy = 1)) %>%
-  kable() %>% kable_styling(full_width = FALSE)
-```
-
-The ranking is clear. The **year** effects (reporting accessibility and media waves) matter most, followed by **state**. **Weather** is the third most important block, and cloud cover alone outranks all holidays combined. Holiday effects are huge on the day they occur, but July 4th and New Year's are only 3 days a year, so they explain less overall. Month adds surprisingly little once temperature is in the model, because temperature already carries most of the seasonal signal.
 
 # Military installations and reporting rates {#sec-military}
 
@@ -1230,16 +1196,16 @@ wiki_bases %>% count(branch, sort = TRUE) %>%
 
 Each Census installation gets a branch label in two steps:
 
-1. **From its own name**, when the name says it outright: "AFB", "Air National Guard", or "Airport" (Air National Guard units fly from civilian airports) means Air Force; "Naval" or "NAS" means Navy; "Ft", "Army", or "Arsenal" means Army; and so on.
-2. **From Wikipedia**, for the rest. I compare the *distinctive* words in each name (dropping common words like "air", "base", and "fort"), take the most similar Wikipedia entry, and accept it only if at least half the distinctive words match (Jaccard similarity ≥ 0.5) and the two are in the same state.
+1. From its own name, when the name says it outright: "AFB", "Air National Guard", or "Airport" (Air National Guard units fly from civilian airports) means Air Force; "Naval" or "NAS" means Navy; "Ft", "Army", or "Arsenal" means Army; and so on.
+2. From Wikipedia, for the rest. I compare the *distinctive* words in each name (dropping common words like "air", "base", and "fort"), take the most similar Wikipedia entry, and accept it only if at least half the distinctive words match (Jaccard similarity ≥ 0.5) and the two are in the same state.
 
 The installation's own name is used first because fuzzy matching makes mistakes. For example, "Stewart Air Guard Station" (Air Force) best matches Wikipedia's "Fort Stewart" (Army). Wikipedia fills in names like "Grissom Arb", "McGhee Tyson Arprt", and "White Sands Missile Range".
 
-I also flag **test and training ranges**: installations whose name includes *range*, *proving ground*, *test*, *missile*, *gunnery*, *bombing*, *warfare center*, *maneuver*, or *training area*. These are where aircraft, weapons, and flares are actually tested and used, often at night.
+I also flag test and training ranges: installations whose name includes *range*, *proving ground*, *test*, *missile*, *gunnery*, *bombing*, *warfare center*, *maneuver*, or *training area*. These are where aircraft, weapons, and flares are actually tested and used, often at night.
 
 ```{r}
 #| label: tbl-mil-label
-#| tbl-cap: "Where each installation's branch label came from (50 states only)."
+#| tbl-cap: "Installations by branch (50 states only)."
 # Spell out the abbreviations the Census file uses, so names can be compared
 expand_names <- function(x) x %>% str_to_lower() %>%
   str_remove_all("\\[.*?\\]|\\(.*?\\)") %>% str_remove(" [–-] .*$") %>%
@@ -1308,9 +1274,8 @@ bases <- mil_raw %>%
                       TRUE ~ "Other installation"))
 
 bases %>% st_drop_geometry() %>%
-  count(branch, branch_src) %>%
-  pivot_wider(names_from = branch_src, values_from = n, values_fill = 0) %>%
-  kable() %>%
+  count(branch, sort = TRUE) %>%
+  kable(col.names = c("Branch", "Installations")) %>%
   kable_styling(full_width = FALSE)
 ```
 
@@ -1400,7 +1365,7 @@ For each county I collect:
 - **Population** (2020 Census) and **population density** (residents per square mile of land).
 - **Distance** from the county's *center of population* to the edge of the nearest installation. The center of population is where the county's residents (and so its witnesses) are, on average; for large western counties it can be far from the geographic center.
 
-Each county then falls into a distance band: it **contains** an installation (at least 1 km² of it, or half of a smaller one, lies inside the county), or its population center is **under 25 miles**, **25–50 miles**, **50–100 miles**, or **100+ miles** from the nearest one. I compute bands three times: for all installations, for Air Force bases only, and for test and training ranges only. Distances and areas are computed on flat equal-area map projections (one each for the lower 48, Alaska, and Hawaii), which is far faster than computing on the globe and accurate at this scale.
+Each county then falls into a distance band: it contains an installation (at least 1 km² of it, or half of a smaller one, lies inside the county), or its population center is under 25 miles, 25–50 miles, 50–100 miles, or 100+ miles from the nearest one. I compute bands three times: for all installations, for Air Force bases only, and for test and training ranges only. Distances and areas are computed on flat equal-area map projections (one each for the lower 48, Alaska, and Hawaii), which is far faster than computing on the globe and accurate at this scale.
 
 ```{r}
 #| label: tbl-mil-bands
@@ -1559,7 +1524,7 @@ mil_irr %>%
 
 ```{r}
 #| label: fig-mil-irr
-#| fig-cap: "Reporting rate relative to similar counties 100+ miles away (95% CI), after controlling for density and state. Only test and training ranges show a clear effect, and only for counties that contain one or are within 25 miles."
+#| fig-cap: "Reporting rate relative to similar counties 100+ miles away (95% CI), after controlling for density and state."
 #| fig-height: 6
 ggplot(mil_irr, aes(irr, band)) +
   geom_vline(xintercept = 1, color = "grey60") +
@@ -1568,6 +1533,28 @@ ggplot(mil_irr, aes(irr, band)) +
   scale_x_continuous(labels = function(x) paste0(x, "×")) +
   labs(title = "Reporting rate vs. counties 100+ miles away",
        x = "Incidence rate ratio (95% CI)", y = NULL)
+```
+
+```{r}
+#| label: fig-mil-summary
+#| fig-cap: "Summary of all twelve distance-band × installation-type estimates (IRR vs. counties 100+ miles away, with 95% CI). Only the two highlighted cells, counties that contain or are within 25 miles of a test or training range, differ meaningfully from 1 (p < 0.05)."
+#| fig-height: 4
+mil_irr %>%
+  mutate(result = if_else(p.value < 0.05, "Meaningful (p < 0.05)", "No clear effect"),
+         label  = sprintf("%.2f×\n(%.2f–%.2f)", irr, lo, hi)) %>%
+  ggplot(aes(group, band, fill = result)) +
+  geom_tile(color = "white", linewidth = 1.5) +
+  geom_text(aes(label = label, color = result), size = 3.4, lineheight = 0.9,
+            show.legend = FALSE) +
+  scale_fill_manual(values = c("Meaningful (p < 0.05)" = col_second,
+                               "No clear effect" = "grey92"), name = NULL) +
+  scale_color_manual(values = c("Meaningful (p < 0.05)" = "white",
+                                "No clear effect" = "grey30")) +
+  scale_x_discrete(position = "top") +
+  labs(title = "Only test and training ranges, up close, show an effect",
+       x = "Installation type", y = "Distance to nearest installation") +
+  theme(panel.grid = element_blank(), legend.position = "bottom",
+        axis.title.x.top = element_text(margin = margin(b = 8)))
 ```
 
 ```{r}
@@ -1583,14 +1570,15 @@ n_rng_cty  <- sum(county_df$band_rng == "Contains a base")
 pct <- function(x) percent(x - 1, accuracy = 1)
 ci  <- function(r) sprintf("%.2f–%.2f", r$lo, r$hi)
 ```
+Only test and training ranges show a clear effect, and only for counties that contain one or are within 25 miles. Once density and state are held fixed, the raw "fewer reports near bases" pattern disappears.
 
-Once density and state are held fixed, the raw "fewer reports near bases" pattern disappears:
+**Key takeaways**
 
-- **All installations.** Counties containing an installation report about `r pct(mk_all_in$irr)` more than similar counties 100+ miles away (95% CI `r ci(mk_all_in)`), and the nearer bands are indistinguishable from 1. There is no detectable effect of military presence in general.
+- **All installations.** For counties containing an installation, the point estimate is about `r pct(mk_all_in$irr)` higher than for similar counties 100+ miles away, but the 95% CI (`r ci(mk_all_in)`) includes no effect, and the nearer bands are indistinguishable from 1. There is no detectable effect of military presence in general.
 - **Air Force bases.** No effect at any distance (counties containing a base: IRR `r round(mk_af_in$irr, 2)`, CI `r ci(mk_af_in)`).
 - **Test and training ranges.** Counties containing one of the `r n_rng` ranges report about **`r pct(mk_rng_in$irr)` more** (CI `r ci(mk_rng_in)`), and counties within 25 miles about **`r pct(mk_rng_25$irr)` more** (CI `r ci(mk_rng_25)`). Beyond 25 miles the effect is gone, so it is local.
 
-The range result fits the idea that some reports are military activity seen up close (flares, drones, aircraft maneuvering at night). It is still a correlation. Ranges sit in open desert and mountain landscapes with dark, clear skies, and although density and state are controlled, landscape is not. Only `r n_rng_cty` counties contain a range, so the estimate rests on a small group. Of the twelve band estimates, the two significant ones are both in the same group and follow a sensible pattern (stronger closer in), which makes chance a less likely explanation.
+The range result fits the theory that some UFO reports are military activity seen up close (flares, drones, aircraft maneuvering at night), although it is still a correlation. Ranges sit in open desert and mountain landscapes with dark, clear skies, and although density and state are controlled, landscape is not. Only `r n_rng_cty` counties contain a range, so the estimate rests on a small group. Of the twelve band estimates (three installation types × four distance bands, see @fig-mil-summary), the two significant ones are both in the same group and follow a sensible pattern (stronger closer in). Even with the small number of ranges, that consistency makes chance a less likely explanation.
 
 # Conclusions
 
@@ -1612,26 +1600,29 @@ k_tr97   <- coef(trend_1997)["year"] * 10
 
 **1. Language and sentiment.** Witness accounts are mostly descriptive. Light, color, direction, and motion dominate the vocabulary, and about `r round(k_zero)`% of reports score exactly zero once the lexicons are adjusted so that "object" and "bright" stop counting as feelings. Of the rest, net-negative reports (`r round(k_neg)`%) outnumber net-positive ones (`r round(k_pos)`%). The negativity comes mostly from words of puzzlement (*strange*, *odd*, *unusual*, *weird*) rather than fear, and NRC's most frequent categories are trust and anticipation, not fear.
 
-The tone has been strikingly stable: since 1997 the trend is about `r sprintf("%+.3f", k_tr97)` AFINN points per 100 words per decade, essentially zero. The noisier early-1990s scores come from NUFORC's terse hotline summaries rather than a change in how people felt. What *has* changed is the content. Each era's distinctive words name the technology of the moment: Hale-Bopp and Iridium flares, sky lanterns (peaking in 2013), drones (rising steadily from 2013), and Starlink "strings of lights" in 2020–21. Mentions of video and phones roughly quadrupled. Shapes that are often explained in hindsight (fireballs, spheres, lights) read least negative; structured "craft" shapes and "Unknown" read most negative; late-night accounts are more negative than evening ones.
+The tone has been strikingly stable: since 1997 the trend is about `r sprintf("%+.3f", k_tr97)` AFINN points per 100 words per decade, essentially zero. The noisier early-1990s scores come from NUFORC's terse hotline summaries rather than a change in how people felt. What has changed is the content. Each era's distinctive words reference the technology of the moment: Hale-Bopp and Iridium flares, sky lanterns (peaking in 2013), drones (rising steadily from 2013), and Starlink "strings of lights" in 2020–21. Mentions of video and phones roughly quadrupled. Shapes that are often explained in hindsight (fireballs, spheres, lights) read least negative; structured "craft" shapes and "Unknown" read most negative; late-night accounts are more negative than evening ones.
 
-**2. Location, date, and weather.** After setting aside the year-to-year reporting trend, **location** is the strongest factor. Alaska, the Pacific Northwest, the Mountain West, and northern New England report per capita at several times the rate of the Gulf South, even with weather and date held fixed. Many of the high-reporting states are rural with dark skies, though this analysis can't separate that from cultural differences in who reports.
+**2. Location, date, and weather.** After setting aside the year-to-year reporting trend, location is the strongest factor. Alaska, the Pacific Northwest, the Mountain West, and northern New England report per capita at several times the rate of the Gulf South, even with weather and date held fixed. Many of the high-reporting states are rural with dark skies, though this analysis can't separate that from cultural differences in who reports.
 
-**Weather** comes next. Each 10-point rise in cloud cover is associated with about **`r round(k_cloud, 1)`%** fewer reports, a rainy day with about **`r round(k_rain, 1)`%** fewer, and a day 5 °C warmer than usual for the month with about **`r round(k_temp, 1)`%** more. You have to be able to see the sky to see something in it, and you are more likely to be outside on a pleasant evening.
+Weather is the next largest contributing effect. Each 10-point rise in cloud cover is associated with about **`r round(k_cloud, 1)`%** fewer reports, a rainy day with about **`r round(k_rain, 1)`%** fewer. A day 5 °C warmer than usual for the month shows about **`r round(k_temp, 1)`%** more reports. These results follow easy logic - you have to be able to see the sky to see something in it, and you are more likely to be outside on a pleasant evening.
 
-**Date** effects are sharp but narrow. July 4th is associated with about **`r round(k_july4, 1)`×** the expected reports and New Year's Eve/Day with about **`r round(k_nye, 1)`×**. Both are nights full of fireworks and sky lanterns. Saturdays carry about **`r round(k_sat)`%** more reports than Mondays. Once temperature is accounted for, the leftover seasonal peak is October–November, when it gets dark while people are still awake and outside.
+Date effects are sharp but narrow. July 4th is associated with about **`r round(k_july4, 1)`×** the expected reports and New Year's Eve/Day with about **`r round(k_nye, 1)`×**. Both are nights full of fireworks and sky lanterns. Saturdays carry about **`r round(k_sat)`%** more reports than Mondays. Once temperature is accounted for, the leftover seasonal peak is October–November, when it gets dark while people are still awake and outside.
 
-**3. Military installations.** Raw per-capita rates are actually *lower* near military installations, because the counties far from any base are the most rural, and rural counties report more. Once density and state are held fixed, proximity to installations in general, and to Air Force bases specifically, makes no detectable difference. The exception is test and training ranges: counties that contain one report about **`r pct(mk_rng_in$irr)`** more than similar counties 100+ miles away, and counties within 25 miles about **`r pct(mk_rng_25$irr)`** more. That fits the idea that some sightings are military testing and training seen up close, though ranges also sit in dark, open landscapes the model cannot fully separate out. The weather-and-sentiment analysis that was originally this project's third question is in @sec-appendix-weather-sentiment.
+**3. Military installations.** Raw per-capita rates are actually *lower* near military installations, because the counties far from any base are the most rural, and rural counties report more. Once density and state are held fixed, proximity to installations in general, and to Air Force bases specifically, makes no detectable difference. The exception is test and training ranges: counties that contain one report about **`r pct(mk_rng_in$irr)`** more than similar counties 100+ miles away, and counties within 25 miles about **`r pct(mk_rng_25$irr)`** more. That fits the idea that some sightings are military testing and training seen up close, though ranges also sit in dark, open landscapes the model cannot fully separate out.
 
-**Back to the 606 question.** The 606 project showed that report counts follow access to reporting rather than celestial events. This project agrees and goes further: reports follow *opportunity* (clear skies, warm evenings, weekends, holidays) and *what people put in the sky* (lanterns, fireworks, drones, satellites, and, near test ranges, military hardware). The year fixed effects reproduce the internet-era surge but keep it from distorting every other estimate.
+**Back to the 606 question.** The 606 project showed that report counts are driven by access to reporting rather than celestial events. This project agrees and goes further: report content follows *opportunity* (clear skies, warm evenings, weekends, holidays) and *what people put in the sky* (lanterns, fireworks, drones, satellites, and, near test ranges, military hardware).
+
+A related question, whether the weather changes *how* people describe a sighting, is covered in @sec-appendix-weather-sentiment.
 
 ## Limitations
 
-- **One weather point per state.** Each state's weather comes from its most-reporting city. That is reasonable for compact or single-metro states and rough for large ones like California, Texas, and Alaska. Geocoding every city would allow report-level weather matching.
+- **One weather point per state.** Each state's weather comes from its most-reporting city. That is reasonable for compact or single-metro states and rough for large ones like California, Texas, and Alaska. Future work could be to upgrade to geocoding every city to allow report-level weather matching.
 - **Daily, not hourly, weather.** Most sightings happen at night, while daily cloud amount averages over 24 hours.
 - **Lexicon sentiment is crude.** Bag-of-words scoring misses negation ("not scary") and sarcasm. My domain exclusion list is a judgment call; a sentence-level model (e.g. `sentimentr`) or a transformer classifier would be a natural next step.
 - **Self-selected reports.** NUFORC data reflects who knows about NUFORC and chooses to file, not the true rate of unexplained aerial phenomena. Population offsets and year effects help but cannot fully correct this.
-- **Military analysis.** The installation file is from 2023, so bases closed in the 1990s and 2000s (base realignment and closure) are missing even though they were active for part of the study period. About 11% of reports could not be placed in a county. Reports are located at the center of the named town, not where the witness stood. Population is the 2020 count for every year. Test ranges are identified by name, and branch labels from Wikipedia rely on fuzzy name matching.
-- **Data stops mid-2022.** The Kaggle snapshot ends June 2022, so the post-2021 era of drones and Starlink is cut short.
+- **Military analysis.** The installation file is from 2023, so bases closed in the 1990s and 2000s (base realignment and closure) are missing even though they were active for part of the study period. Test ranges are identified by name, and branch labels from Wikipedia rely on fuzzy name matching.
+- **Locations are not exact.** About 11% of reports could not be placed in a county. Reports are located at the center of the named town, not where the witness stood. Population is the 2020 count for every year. 
+- **Data stops mid-2022.** The Kaggle snapshot ends June 2022, so the post-2021 era of drones and Starlink is cut short. NUFORC's terms don't allow scraping or redistributing the data, so I reached out to the group to request a full set of data from 1990 to the present. They replied but declined my request.
 
 # References
 
@@ -1653,15 +1644,11 @@ U.S. Census Bureau. (2021). *Centers of population, 2020: Counties* [Data set]. 
 
 Wikipedia contributors. (2026). *List of United States military bases*. Wikipedia. Retrieved December 2026, from https://en.wikipedia.org/wiki/List_of_United_States_military_bases
 
-Silge, J., & Robinson, D. (2017). *Text mining with R: A tidy approach*. O'Reilly. https://www.tidytextmining.com/
-
 Hu, M., & Liu, B. (2004). Mining and summarizing customer reviews. *Proceedings of ACM SIGKDD*. (Bing lexicon)
 
 Nielsen, F. Å. (2011). A new ANEW: Evaluation of a word list for sentiment analysis in microblogs. *arXiv:1103.2903*. (AFINN lexicon)
 
 Mohammad, S. M., & Turney, P. D. (2013). Crowdsourcing a word–emotion association lexicon. *Computational Intelligence, 29*(3), 436–465. (NRC lexicon)
-
-Venables, W. N., & Ripley, B. D. (2002). *Modern applied statistics with S* (4th ed.). Springer. (MASS::glm.nb)
 
 # Appendix: Sky lanterns and the 2012–2014 peak {#sec-appendix-lanterns}
 
