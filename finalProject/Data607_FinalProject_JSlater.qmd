@@ -1610,8 +1610,6 @@ Date effects are sharp but narrow. July 4th is associated with about **`r round(
 
 **3. Military installations.** Raw per-capita rates are actually *lower* near military installations, because the counties far from any base are the most rural, and rural counties report more. Once density and state are held fixed, proximity to installations in general, and to Air Force bases specifically, makes no detectable difference. The exception is test and training ranges: counties that contain one report about **`r pct(mk_rng_in$irr)`** more than similar counties 100+ miles away, and counties within 25 miles about **`r pct(mk_rng_25$irr)`** more. That fits the idea that some sightings are military testing and training seen up close, though ranges also sit in dark, open landscapes the model cannot fully separate out.
 
-**Back to the 606 question.** The 606 project showed that report counts are driven by access to reporting rather than celestial events. This project agrees and goes further: report content follows *opportunity* (clear skies, warm evenings, weekends, holidays) and *what people put in the sky* (lanterns, fireworks, drones, satellites, and, near test ranges, military hardware).
-
 A related question, whether the weather changes *how* people describe a sighting, is covered in @sec-appendix-weather-sentiment.
 
 ## Limitations
@@ -1623,6 +1621,8 @@ A related question, whether the weather changes *how* people describe a sighting
 - **Military analysis.** The installation file is from 2023, so bases closed in the 1990s and 2000s (base realignment and closure) are missing even though they were active for part of the study period. Test ranges are identified by name, and branch labels from Wikipedia rely on fuzzy name matching.
 - **Locations are not exact.** About 11% of reports could not be placed in a county. Reports are located at the center of the named town, not where the witness stood. Population is the 2020 count for every year. 
 - **Data stops mid-2022.** The Kaggle snapshot ends June 2022, so the post-2021 era of drones and Starlink is cut short. NUFORC's terms don't allow scraping or redistributing the data, so I reached out to the group to request a full set of data from 1990 to the present. They replied but declined my request.
+
+**Use of AI tools.** I used Claude (Anthropic, 2026) to help write and debug R code, edit the wording of the report, and format the document in Quarto. I reviewed and tested every suggestion myself, and all analysis decisions and conclusions are my own.
 
 # References
 
@@ -1649,6 +1649,8 @@ Hu, M., & Liu, B. (2004). Mining and summarizing customer reviews. *Proceedings 
 Nielsen, F. Å. (2011). A new ANEW: Evaluation of a word list for sentiment analysis in microblogs. *arXiv:1103.2903*. (AFINN lexicon)
 
 Mohammad, S. M., & Turney, P. D. (2013). Crowdsourcing a word–emotion association lexicon. *Computational Intelligence, 29*(3), 436–465. (NRC lexicon)
+
+Anthropic. (2026). *Claude* (Opus 5.5 version) [Large language model]. https://claude.ai
 
 # Appendix: Sky lanterns and the 2012–2014 peak {#sec-appendix-lanterns}
 
